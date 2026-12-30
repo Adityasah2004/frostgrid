@@ -145,3 +145,8 @@ export function addImageWidget(settings, imagePath, caption = 'My Image', showCa
 
     addWidget(settings, widgetConfig, width, height);
 }
+
+/** Cards that need nothing but a size; the grid's size table gives them the right one. */
+export function addSimpleWidget(settings, type, extra = {}) {
+    addWidget(settings, { id: nextWidgetId(settings, type), type, ...extra }, 4, 4);
+}

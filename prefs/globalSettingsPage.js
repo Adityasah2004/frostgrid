@@ -1,6 +1,7 @@
 import Gtk from 'gi://Gtk';
 import Adw from 'gi://Adw';
 import { createSwitchRow } from './aestheticControls.js';
+import { createShortcutRow } from './shortcutRow.js';
 import { createOpenMeteoCitySearch } from './weatherSearch.js';
 import { getWidgets, saveWidgets } from '../utils/widgetUtils.js';
 import { clearBox, getConnectedMonitorsCount, buildMonitorEntries } from './displayUtils.js';
@@ -61,6 +62,11 @@ export function buildGlobalSettingsPage(settings) {
         title: 'Theme',
         description: 'Widget color behavior.',
     });
+    themeGroup.add(createSwitchRow('Frosted Glass', 'Show cards as frosted glass over the wallpaper, tinted with the background color.', settings, 'glass').row);
+    themeGroup.add(createSwitchRow('Wallpaper Colors', 'Take the accent color of the cards from the wallpaper instead of the theme.', settings, 'wallpaper-colors').row);
+    themeGroup.add(createSwitchRow('Hide Behind Windows', 'Fade the cards out while a window is open.', settings, 'hide-with-windows').row);
+    themeGroup.add(createSwitchRow('Lock Layout', 'Stop cards from being moved or resized.', settings, 'lock-layout').row);
+    themeGroup.add(createShortcutRow('Peek', 'Hold to see the cards over open windows, or tap to keep them up until Esc.', settings, 'peek-shortcut'));
     themeGroup.add(createSwitchRow(
         'Follow System Theme',
         'Use Adwaita light/dark colors based on the GNOME color scheme instead of the custom colors below.',

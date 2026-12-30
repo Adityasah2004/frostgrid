@@ -49,8 +49,9 @@ export function updateTimerLabel(state) {
         const pos = state.currentPositionMicro || 0;
         const len = state.trackLengthMicro || 0;
         const ratio = len > 0 ? Math.min(1, pos / len) : 0;
-        const bgWidth = state.progressBg.get_width();
-        if (bgWidth > 0) state._lastProgressBgWidth = bgWidth;
+        // Without a place on screen yet, its width isn't a usable number.
+        const bgWidth = state.progressBg.has_allocation() ? state.progressBg.get_width() : 0;
+        if (bgWidth > 0 && Number.isFinite(bgWidth)) state._lastProgressBgWidth = bgWidth;
         const width = state._lastProgressBgWidth || 0;
         const fillWidth = Math.floor(width * ratio);
         state.progressFill.set_width(fillWidth);
@@ -73,6 +74,8 @@ export function resetWidgetState(state) {
     state.lastArtUrl = null;
     state.lastAppliedArtPath = null;
     state.lastAppliedArtStyleSignature = null;
+    state.lastTrackTitle = null;
+    state.onState?.();
 }
 
 export function applyPlayerState(properties, state) {
@@ -88,6 +91,7 @@ export function applyPlayerState(properties, state) {
     if (isNewTrack) {
         state.lastTrackTitle = track.title;
         state.currentPositionMicro = 0;
+        state.lastArtUrl = null; // never the last song's cover
     }
 
     state.trackId = track.trackId;
@@ -135,7 +139,8 @@ export function applyPlayerState(properties, state) {
         }
     }
 
-    applyArtworkToBackground(state.backgroundLayer, state.lastArtUrl || track.artUrl, state.config, state);
+    applyArtworkToBackground(state.backgroundLayer, state.lastArtUrl, state.config, state);
+    state.onState?.();
 }
 
 export function fetchMusicDataForConfig(config, callback) {

@@ -3,11 +3,9 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Clutter from 'gi://Clutter';
 import { PACKAGE_VERSION } from 'resource:///org/gnome/shell/misc/config.js';
-import { createCaptionOverlay } from '../../shell/widgetUIUtils.js';
+import { createCaptionOverlay, onResize } from '../../shell/widgetUIUtils.js';
 
 const SUPPORTED_IMAGE_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.webp', '.bmp', '.svg', '.gif'];
-
-export const ASPECT_RATIO_TOLERANCE = 0.01;
 
 export const GIF_FRAME_INTERVAL_MS = 20;
 
@@ -105,7 +103,8 @@ export function attachCaptionOverlay(widgetNode, widgetData, width, height, isWr
     const caption = widgetData.caption || '';
     if (!isCaptionVisible(widgetData) || caption.length === 0) return;
 
-    const overlay = createCaptionOverlay(widgetData, caption);
+    const overlay = createCaptionOverlay(widgetData, caption, Math.min(width, height));
+    onResize(widgetNode, (w, h) => overlay.setSize(Math.min(w, h)));
 
     if (isWrappedContainer) {
         const textOverlay = new St.Widget({
@@ -123,16 +122,16 @@ export function attachCaptionOverlay(widgetNode, widgetData, width, height, isWr
     }
 }
 
-function maskCornerQuadrant(pixels, radius, rowstride, startX, startY, originX, originY, radiusSquared, width, height) {
+function maskCornerQuadrant(pixels, radius, rowstride, startX, startY, originX, originY, width, height) {
     for (let y = startY; y < startY + radius; y++) {
         if (y < 0 || y >= height) continue;
         for (let x = startX; x < startX + radius; x++) {
             if (x < 0 || x >= width) continue;
             const deltaX = x - originX;
             const deltaY = y - originY;
-            if (deltaX * deltaX + deltaY * deltaY > radiusSquared) {
-                pixels[y * rowstride + x * RGBA_CHANNELS_COUNT + ALPHA_CHANNEL_OFFSET] = 0;
-            }
+            // The edge pixels are partly see-through, or the corner would look jagged.
+            const shown = radius + PIXEL_CENTER_OFFSET - Math.hypot(deltaX, deltaY);
+            if (shown < 1) pixels[y * rowstride + x * RGBA_CHANNELS_COUNT + ALPHA_CHANNEL_OFFSET] *= Math.max(0, shown);
         }
     }
 }
@@ -140,18 +139,17 @@ function maskCornerQuadrant(pixels, radius, rowstride, startX, startY, originX, 
 export function applyCornerMask(pixels, width, height, radius, rowstride) {
     if (radius <= 0) return;
     const clampedRadius = Math.min(radius, Math.floor(Math.min(width, height) / 2));
-    const radiusSquared = clampedRadius * clampedRadius;
 
     // Top-left
     maskCornerQuadrant(pixels, clampedRadius, rowstride, 0, 0,
-        clampedRadius - PIXEL_CENTER_OFFSET, clampedRadius - PIXEL_CENTER_OFFSET, radiusSquared, width, height);
+        clampedRadius - PIXEL_CENTER_OFFSET, clampedRadius - PIXEL_CENTER_OFFSET, width, height);
     // Top-right
     maskCornerQuadrant(pixels, clampedRadius, rowstride, width - clampedRadius, 0,
-        width - clampedRadius - PIXEL_CENTER_OFFSET, clampedRadius - PIXEL_CENTER_OFFSET, radiusSquared, width, height);
+        width - clampedRadius - PIXEL_CENTER_OFFSET, clampedRadius - PIXEL_CENTER_OFFSET, width, height);
     // Bottom-left
     maskCornerQuadrant(pixels, clampedRadius, rowstride, 0, height - clampedRadius,
-        clampedRadius - PIXEL_CENTER_OFFSET, height - clampedRadius - PIXEL_CENTER_OFFSET, radiusSquared, width, height);
+        clampedRadius - PIXEL_CENTER_OFFSET, height - clampedRadius - PIXEL_CENTER_OFFSET, width, height);
     // Bottom-right
     maskCornerQuadrant(pixels, clampedRadius, rowstride, width - clampedRadius, height - clampedRadius,
-        width - clampedRadius - PIXEL_CENTER_OFFSET, height - clampedRadius - PIXEL_CENTER_OFFSET, radiusSquared, width, height);
+        width - clampedRadius - PIXEL_CENTER_OFFSET, height - clampedRadius - PIXEL_CENTER_OFFSET, width, height);
 }

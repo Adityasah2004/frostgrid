@@ -1,228 +1,64 @@
 import St from 'gi://St';
-import GLib from 'gi://GLib';
 import Clutter from 'gi://Clutter';
-import { resolveWidgetForegroundColor, resolveExplicitFontFamily, cssColorToRgba, resolveTextOnAccentColor } from '../utils/widgetUtils.js';
-import { createWidgetContainer, attachResponsiveScaler, connectTimerCleanup, startPollingTimer, MONTH_NAMES_ABBREVIATED as MONTH_NAMES } from '../shell/widgetUIUtils.js';
+import GLib from 'gi://GLib';
+import { createCard, everyMinute } from './cards/kit.js';
+import { resolveTextOnAccentColor } from '../utils/widgetUtils.js';
 
-const REF_SIZE_PX = 170;
-const REF_PADDING_PX = 16;
-const HEADER_FONT_SIZE_PX = 13;
-const WEEKDAY_FONT_SIZE_PX = 8;
-const DAY_FONT_SIZE_PX = 11;
+const { CENTER } = Clutter.ActorAlign;
+const LETTERS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
-// How often to re-check whether the date has rolled over.
-const DATE_POLL_INTERVAL_MS = 60000;
-const ROW_GAP_PX = 4;
-
-const WEEKDAY_LABELS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
-const DAYS_IN_MONTH = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-const WEEKS_IN_GRID = 6;
-
-const SECONDARY_TEXT_OPACITY = 0.3;
-const WEEKDAY_TEXT_OPACITY = 0.45;
-const WEEKEND_TEXT_OPACITY = 0.55;
-const HEADER_GAP_PX = 10;
-const BORDER_ALPHA = 0.14;
-
-function getDaysInMonth(year, month) {
-    if (month === 2 && ((year % 4 === 0 && year % 100 !== 0) || year % 400 === 0))
-        return 29;
-    return DAYS_IN_MONTH[month - 1];
-}
-
-export function createCalendarGridNode(config, width, height, xPosition, yPosition) {
-    const textColor = resolveWidgetForegroundColor(config);
-    const fontFamily = resolveExplicitFontFamily(config);
-    const fontCss = fontFamily ? `font-family: ${fontFamily}; ` : '';
-    const container = createWidgetContainer(config, width, height, xPosition, yPosition);
-    container.style += ` border: 1px solid ${cssColorToRgba(textColor, BORDER_ALPHA)};`;
-
-    const state = {
-        scale: Math.min(width / REF_SIZE_PX, height / REF_SIZE_PX),
-        timerId: null,
-        dayEntries: [],
-        daySlots: [],
-        weekdayCells: [],
-    };
-
-    const contentBox = new St.BoxLayout({
-        orientation: Clutter.Orientation.VERTICAL,
-        x_expand: true,
-        y_expand: true,
-    });
-    container.add_child(contentBox);
-
-    const headerLabel = new St.Label({
-        text: '',
-        x_align: Clutter.ActorAlign.START,
-    });
-    contentBox.add_child(headerLabel);
-
-    const weekdaysRow = new St.BoxLayout({
-        orientation: Clutter.Orientation.HORIZONTAL,
-        x_expand: true,
-    });
-    contentBox.add_child(weekdaysRow);
-
-    const weekdaySlots = [];
-    for (let i = 0; i < 7; i++) {
-        const slot = new St.Widget({
-            layout_manager: new Clutter.BinLayout(),
-            x_expand: true,
-        });
-        const label = new St.Label({
-            text: WEEKDAY_LABELS[i],
-            x_align: Clutter.ActorAlign.CENTER,
-            y_align: Clutter.ActorAlign.CENTER,
-        });
-        slot.add_child(label);
-        weekdaysRow.add_child(slot);
-        weekdaySlots.push(label);
-        state.weekdayCells.push(slot);
-    }
-
-    const daysGrid = new St.BoxLayout({
-        orientation: Clutter.Orientation.VERTICAL,
-        y_expand: true,
-        x_expand: true,
-    });
-    contentBox.add_child(daysGrid);
-
-    for (let row = 0; row < WEEKS_IN_GRID; row++) {
-        const rowBox = new St.BoxLayout({
-            orientation: Clutter.Orientation.HORIZONTAL,
-            y_expand: true,
-            x_expand: true,
-        });
-        daysGrid.add_child(rowBox);
-
-        for (let col = 0; col < 7; col++) {
-            const slot = new St.Widget({
-                layout_manager: new Clutter.BinLayout(),
-                x_expand: true,
-                y_expand: true,
-            });
-            const label = new St.Label({
-                text: '',
-                x_align: Clutter.ActorAlign.CENTER,
-                y_align: Clutter.ActorAlign.CENTER,
-            });
-            slot.add_child(label);
-            rowBox.add_child(slot);
-            state.daySlots.push(slot);
-            state.dayEntries.push(label);
-        }
-    }
-
-    function baseDayStyle(fontSizePx) {
-        return `${fontCss}color: ${textColor}; font-size: ${fontSizePx}px;`;
-    }
-
-    function fillDays() {
+/** The month. A wide card adds today in large; a tall one goes on with the months after. */
+export function createCalendarGridNode(config, w, h, x, y) {
+    let shown = '';
+    const today = () => GLib.DateTime.new_now_local().format('%F');
+    const ui = createCard(config, w, h, x, y, (ui, width, height) => {
+        shown = today();
         const now = GLib.DateTime.new_now_local();
-        const year = now.get_year();
-        const month = now.get_month();
-        const today = now.get_day_of_month();
-
-        headerLabel.text = `${MONTH_NAMES[month - 1]} ${year}`;
-
-        const firstDayCol = GLib.DateTime.new_local(year, month, 1, 12, 0, 0).get_day_of_week() % 7;
-        const daysInMonth = getDaysInMonth(year, month);
-        const fontSize = Math.round(DAY_FONT_SIZE_PX * state.scale);
-
-        for (let cell = 0; cell < state.dayEntries.length; cell++) {
-            const dayNumber = cell - firstDayCol + 1;
-            const label = state.dayEntries[cell];
-
-            if (dayNumber < 1 || dayNumber > daysInMonth) {
-                label.text = '';
-                label.style = `${baseDayStyle(fontSize)} opacity: ${SECONDARY_TEXT_OPACITY};`;
-                continue;
+        const month = (add, mw, mh) => {
+            const first = GLib.DateTime.new_local(now.get_year(), now.get_month(), 1, 12, 0, 0).add_months(add);
+            const days = first.add_months(1).add_days(-1).get_day_of_month();
+            const skip = first.get_day_of_week() % 7;
+            const lines = Math.ceil((skip + days) / 7);
+            const cw = Math.floor(mw / 7);
+            const title = Math.max(12, Math.min(26, Math.min(mw / 11, mh / 9)));
+            const ch = Math.floor(Math.min(cw * 1.1, (mh - title * 1.6) / (lines + 0.8)));
+            const px = Math.max(8, Math.min(26, Math.min(cw * 0.6, ch * 0.66)));
+            const cell = (text, { alpha = 1, now: on = false, weight = 400, high = ch } = {}) => {
+                const size = Math.min(cw, ch, Math.round(px * 1.9));
+                const slot = new St.Widget({ layout_manager: new Clutter.BinLayout(), width: cw, height: high });
+                if (on) slot.add_child(new St.Widget({ width: size, height: size, x_expand: true, y_expand: true, x_align: CENTER, y_align: CENTER, style: `border-radius: ${size}px; background-color: ${ui.accent};` }));
+                const label = ui.text(text, { px, weight: on ? 700 : weight, alpha, color: on ? resolveTextOnAccentColor(ui.accent) : null, digits: true, x_expand: true, y_expand: true, x_align: CENTER });
+                slot.add_child(label);
+                return slot;
+            };
+            const rows = [ui.row(LETTERS.map(l => cell(l, { alpha: 0.45, weight: 600, high: Math.round(ch * 0.8) })), { gap: 0 })];
+            for (let line = 0; line < lines; line++) {
+                rows.push(ui.row(LETTERS.map((_l, column) => {
+                    const day = line * 7 + column - skip + 1;
+                    const real = day >= 1 && day <= days;
+                    return cell(real ? day : '', { alpha: column % 6 === 0 ? 0.55 : 1, now: real && add === 0 && day === now.get_day_of_month() });
+                }), { gap: 0 }));
             }
+            const name = ui.text(first.format(mw > 190 ? '%B %Y' : '%b %Y'), { px: title, weight: 700, color: add === 0 ? ui.accent : null });
+            name.translation_x = Math.max(0, Math.round((cw - px * 0.75) / 2));
+            return ui.column([name, ui.column(rows, { gap: 0 })], { gap: title * 0.3 / ui.u, x_align: CENTER, y_align: CENTER, x_expand: true, y_expand: true });
+        };
 
-            if (dayNumber === today) {
-                // Safe to pad the label now: columns are pinned in
-                // applyLayout(), and symmetric padding keeps the label
-                // centered inside its fixed-width slot, so alignment holds.
-                const pad = Math.round(4 * state.scale);
-                label.text = String(dayNumber);
-                const todayTextColor = resolveTextOnAccentColor(config.globalAccentColor || '#3584e4');
-                label.style = `${fontCss}font-size: ${fontSize}px; color: ${todayTextColor};`
-                    + `background-color: ${cssColorToRgba(config.globalAccentColor || '#3584e4', 1)};`
-                    + `border-radius: 999px;`
-                    + `padding: ${pad}px ${pad}px;`;
-                continue;
-            }
-
-            const isWeekend = cell % 7 === 0 || cell % 7 === 6;
-            label.text = String(dayNumber);
-            label.style = isWeekend
-                ? `${baseDayStyle(fontSize)} opacity: ${WEEKEND_TEXT_OPACITY};`
-                : baseDayStyle(fontSize);
+        if (width / height > 1.9) {
+            const gridWidth = Math.min(width * 0.62, height * 1.55);
+            const rest = width - gridWidth - 20;
+            const px = ui.fit('28', rest, height * 0.6, { weight: 300, max: 180 });
+            const line = ui.fit('Wednesday', rest, height * 0.2, { weight: 600, min: 11, max: 30 });
+            ui.body.add_child(ui.row([ui.column([
+                ui.text(now.format('%A'), { px: line, weight: 600, color: ui.accent, x_align: CENTER }), ui.text(now.get_day_of_month(), { px, weight: 300, x_align: CENTER }),
+            ], { gap: 0, x_expand: true, y_align: CENTER, x_align: CENTER }), month(0, gridWidth, height)], { gap: 20 / ui.u, x_expand: true, y_expand: true }));
+            return;
         }
-    }
-
-    function applyLayout(currentWidth) {
-        const s = state.scale;
-        const pad = Math.round(REF_PADDING_PX * s);
-
-        contentBox.style = `padding: ${pad}px;`;
-
-        // Pin every cell of every row to the same column width so rows share
-        // identical geometry. Without this, each row's BoxLayout computes its
-        // own slot sizes from content (empty cells, bold digits), and columns
-        // drift out of alignment between rows.
-        const colWidth = Math.max(1, Math.floor((currentWidth - (pad * 2)) / 7));
-        state.weekdayCells.forEach(slot => {
-            slot.x_expand = false;
-            slot.width = colWidth;
-        });
-        state.daySlots.forEach(slot => {
-            slot.x_expand = false;
-            slot.width = colWidth;
-        });
-
-        headerLabel.translation_y = -Math.round(3 * s);
-        headerLabel.style = `${fontCss}color: ${textColor};`
-            + `font-size: ${Math.round(HEADER_FONT_SIZE_PX * s)}px; font-weight: 700;`
-            + `margin-bottom: ${Math.round(HEADER_GAP_PX * s)}px;`;
-
-        weekdaySlots.forEach(label => {
-            label.style = `${fontCss}font-size: ${Math.round(WEEKDAY_FONT_SIZE_PX * s)}px; `
-                + `color: ${textColor}; opacity: ${WEEKDAY_TEXT_OPACITY};`;
-        });
-
-        // Align the month's left edge exactly with the first weekday glyph
-        // below it. Weekday labels are centered inside their pinned columns,
-        // so mirror that centering offset onto the header. Measured after the
-        // weekday styles above so the font metrics are up to date.
-        const [, sunNaturalWidth] = weekdaySlots[0].get_preferred_width(-1);
-        headerLabel.translation_x = Math.max(0, Math.floor((colWidth - sunNaturalWidth) / 2));
-
-        daysGrid.style = `spacing: ${Math.round(ROW_GAP_PX * s)}px;`;
-
-        fillDays();
-    }
-
-    let lastRenderedDayKey = '';
-
-    // Refills the grid only when the calendar day actually rolled over.
-    const refreshIfNewDay = () => {
-        const now = GLib.DateTime.new_now_local();
-        const dayKey = `${now.get_year()}-${now.get_month()}-${now.get_day_of_month()}`;
-        if (dayKey === lastRenderedDayKey) return GLib.SOURCE_CONTINUE;
-        lastRenderedDayKey = dayKey;
-        fillDays();
-        return GLib.SOURCE_CONTINUE;
-    };
-
-    applyLayout(width);
-    attachResponsiveScaler(container, REF_SIZE_PX, REF_SIZE_PX, (_ratio, w, h) => {
-        state.scale = Math.min(w / REF_SIZE_PX, h / REF_SIZE_PX);
-        applyLayout(w);
-    });
-    startPollingTimer(refreshIfNewDay, DATE_POLL_INTERVAL_MS, state);
-    connectTimerCleanup(container, state);
-
-    return container;
+        const count = Math.max(1, Math.min(3, Math.floor(height / (width * 1.02))));
+        const each = (height - (count - 1) * 14) / count;
+        ui.body.add_child(ui.column([...Array(count).keys()].map(i => month(i, width, each)), { gap: 14 / ui.u, x_expand: true, y_expand: true }));
+    }, { padding: 12 });
+    everyMinute(ui, () => { if (today() !== shown) ui.refresh(); });
+    ui.refresh();
+    return ui.node;
 }

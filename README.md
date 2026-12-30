@@ -1,110 +1,59 @@
-# Gridgets — GNOME Shell Widgets
+# Frostgrid
 
-![Gridgets Showcase](github/showcase.png)
+Frosted glass widgets for the GNOME desktop: clocks, weather, music, lyrics, tasks, habits and more on a grid you arrange yourself.
+
+> **Frostgrid is a modified version of [Gridgets](https://github.com/rebatnaath/gridgets) by rebatnaath**, based on v0.9.5-beta and changed in December 2026. It is a separate project: please report problems with it here, not to the Gridgets author.
 
 | | | |
 |---|---|---|
-| ![Showcase 1](github/showcase1.png) | ![Showcase 2](github/showcase2.png) | ![Showcase 3](github/showcase3.png) |
+| ![Analog clock](assets/thumbnails/cards/analog-clock.png) | ![Activity rings](assets/thumbnails/cards/rings.png) | ![Moon](assets/thumbnails/cards/moon.png) |
+| ![Batteries](assets/thumbnails/cards/batteries.png) | ![Up next](assets/thumbnails/cards/up-next.png) | ![Timer](assets/thumbnails/cards/timer.png) |
 
-Gridgets is a GNOME Shell extension that places widgets directly on your desktop using a responsive grid layout. Add clocks, system monitors, weather forecasts, sticky notes, media controls, animated images, and more, then move, resize, and style each widget independently to match your setup.
+## What it adds to Gridgets
 
-<!-- ## User Guide
+- **Frosted glass** cards, which you can turn off.
+- **New cards:** analog clock, Mond-style clock, batteries, up next, lyrics, volume and brightness, activity rings, storage, habits, timer, stopwatch, countdown, moon and on this day.
+- **Any shape:** drag a corner and the content refits to the card's width and height.
+- **Stacks:** put several cards in one spot and flip through them, by hand or on a timer.
+- **Layouts:** save arrangements and switch between them.
+- **Peek:** hold `Super`+`G` to bring the cards up over your windows, or tap it to keep them there.
+- **Style:** per-card styling and an accent colour taken from your wallpaper.
+- **Undo and backup** for your setup, plus guides and tidy-up for lining cards up.
 
-For a detailed walkthrough of all widgets, customization options, and desktop interactions, see the [User Guide](github/user-guide/README.md). -->
+The original Gridgets widgets are still here, some of them redesigned.
 
-## Features
+## Install
 
-- **Grid Alignment:** Snap widgets cleanly to a responsive 50-column desktop grid.
-- **24+ Built-in Widgets:** Weather, Time, Calendar, Music, System Monitor, Notes, Clipboard, Pomodoro, Tasks, GitHub, RSS, Mood, Images, and more.
-- **Individual Styling:** Customize colors, fonts, border radii, and sizes for every widget.
-- **Size Presets:** Quick S/M/L sizing from the right-click context menu.
-- **Drag & Resize:** Move widgets by dragging, resize with the corner handle.
-- **Multi-Monitor:** Show widgets on primary, all, or each monitor independently.
-- **Follow System Theme:** Automatically switch between light and dark mode.
+Frostgrid's metadata lists GNOME Shell 45 to 50.
 
-## Installation
+```bash
+git clone --depth 1 https://github.com/Adityasah2004/frostgrid.git \
+  ~/.local/share/gnome-shell/extensions/frostgrid@adityasah2004.github.io
+```
 
-> **Note:** The [Releases](https://github.com/rebatnaath/gridgets/releases) page currently contains an old build. For the latest version, build from source using Option B or C below.
+Log out and back in, then:
 
-### Option A: From GitHub Releases
+```bash
+gnome-extensions enable frostgrid@adityasah2004.github.io
+```
 
-1. Download the latest `.zip` file from the [Releases](https://github.com/rebatnaath/gridgets/releases) page.
-2. Install it:
-   ```bash
-   gnome-extensions install --force gridgets@rebatnaath.github.com.shell-extension.zip
-   ```
-3. Restart GNOME Shell:
-   * **Wayland:** Log out and log back in.
-   * **X11:** Press `Alt` + `F2`, type `r`, and press `Enter`.
-4. Enable the extension:
-   ```bash
-   gnome-extensions enable gridgets@rebatnaath.github.com
-   ```
+**Coming from Gridgets?** Disable it first (`gnome-extensions disable gridgets@rebatnaath.github.com`). Frostgrid uses the same settings and data folder, so your cards carry over. Don't run both at once.
 
----
+## Good to know
 
-### Option B: Manual Directory Copy (From Source)
-
-1. Remove any previous installation:
-   ```bash
-   rm -rf ~/.local/share/gnome-shell/extensions/gridgets@rebatnaath.github.com
-   ```
-2. Copy the extension files:
-   ```bash
-   mkdir -p ~/.local/share/gnome-shell/extensions/gridgets@rebatnaath.github.com
-   cp -r . ~/.local/share/gnome-shell/extensions/gridgets@rebatnaath.github.com
-   ```
-3. Restart GNOME Shell (log out/in on Wayland, or `Alt+F2` → `r` on X11).
-4. Enable:
-   ```bash
-   gnome-extensions enable gridgets@rebatnaath.github.com
-   ```
-
----
-
-### Option C: Build Zip Package
-
-1. From the project directory:
-   ```bash
-   gnome-extensions pack \
-     --extra-source=assets/thumbnails \
-     --extra-source=assets/weather \
-     --extra-source=desktopGrid \
-     --extra-source=shell \
-     --extra-source=schemas \
-     --extra-source=utils \
-     --extra-source=widgets \
-     --extra-source=prefs \
-     --force
-   ```
-2. Install:
-   ```bash
-   gnome-extensions install --force gridgets@rebatnaath.github.com.shell-extension.zip
-   ```
-3. Restart and enable:
-   ```bash
-   gnome-extensions enable gridgets@rebatnaath.github.com
-   ```
-
-## Configuration
-
-Open the **Extensions** app (or Extension Manager) and click the gear icon next to Gridgets to configure your grid settings and customize your widgets.
-
-## Compatibility
-
-Supported GNOME Shell versions: `45`, `46`, `47`, `48`, `49`, `50`.
-
-## Contributing
-
-Contributions are welcome. Please read the [Contributing Guide](CONTRIBUTING.md) before opening an issue or pull request.
+- **Weather** starts on London. Set your own city in the extension's settings.
+- **The Mond clock** looks best with the Anurati and Quicksand fonts. They are not included, so install them yourself; without them it falls back to another font.
+- **Isle:** the Tasks and Up Next cards can read from the Isle desktop app. That link was written against a customised copy of Isle and may not work with the standard one.
+- **Online services:** some cards fetch data from the internet, including Open-Meteo (weather), LRCLIB (lyrics), Wikipedia (on this day) and GitHub (activity, quotes).
 
 ## License
 
-Gridgets is free software, released under the [GNU General Public License v3.0](LICENSE).
+[GNU General Public License v3.0](LICENSE), the same as Gridgets.
 
-## Acknowledgements
+## Credits
 
-Thanks to these projects for providing assets used in this extension:
-
-* [SVG Repo](https://www.svgrepo.com/) for vector icons.
-* [Meteocons by basmilius](https://github.com/basmilius/meteocons) for the weather icons.
+- [Gridgets](https://github.com/rebatnaath/gridgets) by rebatnaath (GPL-3.0): the extension this is built on.
+- [Grid Desktop](https://github.com/pelach/grid-desktop) by pelach (GPL-3.0): the moon picture and the lyrics lookup.
+- [Meteocons](https://github.com/basmilius/meteocons) by basmilius (MIT): weather icons.
+- [SVG Repo](https://www.svgrepo.com/): vector icons.
+- The Mond skin for Rainmeter: inspiration for the Mond clock. No files from it are included.

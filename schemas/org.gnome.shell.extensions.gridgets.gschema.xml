@@ -21,6 +21,56 @@
       <summary>Global Foreground/Text Color</summary>
       <description>Default foreground/text color for all widgets.</description>
     </key>
+    <key name="glass" type="b">
+      <default>true</default>
+      <summary>Frosted Glass</summary>
+      <description>Show cards as frosted glass over a blurred copy of the wallpaper.</description>
+    </key>
+    <key name="lock-layout" type="b">
+      <default>false</default>
+      <summary>Lock Layout</summary>
+      <description>Cards cannot be moved or resized.</description>
+    </key>
+    <key name="hide-with-windows" type="b">
+      <default>true</default>
+      <summary>Hide Behind Windows</summary>
+      <description>Fade the cards out while a window is open on the same screen.</description>
+    </key>
+    <key name="wallpaper-colors" type="b">
+      <default>false</default>
+      <summary>Wallpaper Colors</summary>
+      <description>Take the accent color of the cards from the wallpaper.</description>
+    </key>
+    <key name="wallpaper-accent" type="s">
+      <default>''</default>
+      <summary>Wallpaper Accent</summary>
+      <description>Internal: the color last found in the wallpaper.</description>
+    </key>
+    <key name="peek-shortcut" type="as">
+      <default>['&lt;Super&gt;g']</default>
+      <summary>Peek Shortcut</summary>
+      <description>Shows the cards over open windows, while held or until dismissed.</description>
+    </key>
+    <key name="layouts" type="s">
+      <default>'[]'</default>
+      <summary>Saved Layouts</summary>
+      <description>JSON list of named layouts with their cards and start times.</description>
+    </key>
+    <key name="active-layout" type="s">
+      <default>''</default>
+      <summary>Active Layout</summary>
+      <description>Id of the layout on the desktop, or empty when none are saved.</description>
+    </key>
+    <key name="layout-switched-at" type="x">
+      <default>0</default>
+      <summary>Last Layout Switch</summary>
+      <description>Internal: when the layout last changed, in seconds since 1970.</description>
+    </key>
+    <key name="restored-at" type="x">
+      <default>0</default>
+      <summary>Last Restore</summary>
+      <description>Internal: set after a backup is restored, so every card reads its data again.</description>
+    </key>
     <key name="show-grid" type="b">
       <default>false</default>
       <summary>Show Grid</summary>

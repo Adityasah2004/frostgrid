@@ -1,6 +1,6 @@
 import Gtk from 'gi://Gtk';
 import Adw from 'gi://Adw';
-import { getWidgets, saveWidgets, deleteCacheFile } from '../utils/widgetUtils.js';
+import { getWidgets, saveWidgets } from '../utils/widgetUtils.js';
 import { buildWidgetEditPanel } from './widgetEditDialogs.js';
 import { getStoreWidgetEntry, getWidgetDetailText } from './widgetCatalog.js';
 
@@ -103,7 +103,7 @@ function compareSectionKeys(leftKey, rightKey) {
 function buildWidgetSubtitle(widget) {
     const detailText = getWidgetDetailText(widget);
     const monitorText = formatMonitorLabel(widget.monitor);
-    const metadataText = `Position: (Col: ${widget.x ?? 0}, Row: ${widget.y ?? 0}) • Size: ${widget.width ?? 0}x${widget.height ?? 0} • Monitor: ${monitorText}`;
+    const metadataText = `Position: (Col: ${widget.x ?? 0}, Row: ${widget.y ?? 0}) • Size: ${widget.width ?? 0}x${widget.height ?? 0} • Monitor: ${monitorText}${widget.stack ? ' • In a stack' : ''}`;
     return detailText ? `${detailText} • ${metadataText}` : metadataText;
 }
 
@@ -137,12 +137,6 @@ function createWidgetRow(window, settings, widget) {
     deleteButton.connect('clicked', () => {
         const widgets = getWidgets(settings);
         const remainingWidgets = widgets.filter(existingWidget => existingWidget.id !== widget.id);
-
-        const CACHE_TYPE_MAP = { clipboard: 'clipboard', todo: 'todos', github: 'github' };
-        const cacheKey = CACHE_TYPE_MAP[widget.type];
-        if (cacheKey) {
-            deleteCacheFile(cacheKey, widget.id);
-        }
 
         saveWidgets(settings, remainingWidgets);
     });

@@ -1,24 +1,14 @@
 import Clutter from 'gi://Clutter';
-import { buildBaseWidgetStyle } from '../../utils/widgetUtils.js';
 import { WidgetActor } from '../../shell/widgetUIUtils.js';
+import { fitOf } from '../../utils/imageFit.js';
+import { DEFAULT_CORNER_RADIUS_PX } from '../../utils/widgetUtils.js';
 import { attachCaptionOverlay } from './mediaCommon.js';
+import { createPicture } from './picture.js';
 
-export function createStaticImageNode(widgetData, width, height, xPosition, yPosition) {
-    const baseStyle = buildBaseWidgetStyle(widgetData);
-    const widgetStyle = `background-image: url("file://${widgetData.imagePath}"); background-size: cover; ${baseStyle}`;
-
-    const widgetNode = new WidgetActor({
-        style: widgetStyle,
-        x: xPosition,
-        y: yPosition,
-        width: width,
-        height: height,
-        reactive: true,
-        layout_manager: new Clutter.BinLayout(),
-    });
-
-    widgetNode.set_clip_to_allocation(true);
-    attachCaptionOverlay(widgetNode, widgetData, width, height);
-
-    return widgetNode;
+export function createStaticImageNode(widgetData, width, height, x, y) {
+    const node = new WidgetActor({ x, y, width, height, reactive: true, layout_manager: new Clutter.BinLayout() });
+    node.set_clip_to_allocation(true);
+    node.add_child(createPicture(widgetData.imagePath, fitOf(widgetData), widgetData.appliedBorderRadius ?? DEFAULT_CORNER_RADIUS_PX, width, height));
+    attachCaptionOverlay(node, widgetData, width, height);
+    return node;
 }

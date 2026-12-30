@@ -5,6 +5,7 @@ import { buildAppearancePage } from './prefs/appearancePage.js';
 import { buildStorePage } from './prefs/storePage.js';
 import { buildGlobalSettingsPage } from './prefs/globalSettingsPage.js';
 import { buildIndividualSettingsPage } from './prefs/individualSettingsPage.js';
+import { buildLayoutsPage } from './prefs/layoutsPage.js';
 import { buildInsightsPage } from './prefs/insightsPage.js';
 
 /** Returns a window size that always fits the primary monitor with margins. */
@@ -54,6 +55,7 @@ export default class GridgetsPreferences extends ExtensionPreferences {
         const pages = [
             ['Store', buildStorePage(window, settings, extensionPath)],
             ['Appearance', buildAppearancePage(settings)],
+            ['Layouts', buildLayoutsPage(window, settings)],
             ['Global', buildGlobalSettingsPage(settings)],
             ['Individual', buildIndividualSettingsPage(window, settings)],
             ['Insights', buildInsightsPage(settings)],

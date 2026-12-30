@@ -1,246 +1,75 @@
-import St from 'gi://St';
 import Clutter from 'gi://Clutter';
-import {
-    resolveWidgetForegroundColor,
-    resolveExplicitFontFamily,
-    parseCssColor,
-    cssColorToRgba,
-    CAIRO_OPERATOR_CLEAR,
-    CAIRO_OPERATOR_OVER,
-    isDarkBackgroundColor,
-    resolveWidgetBackgroundColor,
-} from '../../utils/widgetUtils.js';
-import { createWidgetContainer, registerWidgetCleanup } from '../../shell/widgetUIUtils.js';
+import { createCard } from '../cards/kit.js';
+import { formatBytesPerSecond } from '../cards/gauges.js';
+import { drawSparkline, SPARK_SAMPLE_CAPACITY } from '../../shell/widgetUIUtils.js';
 import { cpuRamEngine, networkEngine } from '../../utils/systemMonitorEngine.js';
-import { formatBytesPerSecond } from './network.js';
+import { parseCssColor } from '../../utils/widgetUtils.js';
 
-const PERCENTAGE_FACTOR = 100;
-const CHART_MAX_SAMPLES = 90;
-const CHART_LINE_WIDTH = 2;
-const CHART_FILL_ALPHA = 0.16;
-const CHART_PAD = 4;
-const LABEL_OPACITY = 0.65;
-const BASE_CONTAINER_WIDTH_PX = 240;
-const BASE_CONTAINER_HEIGHT_PX = 260;
-const BASE_CARD_PADDING_PX = 14;
-const BASE_CARD_RADIUS_PX = 16;
-const BASE_CARD_GAP_PX = 12;
-const BASE_TITLE_FONT_SIZE_PX = 16;
-const BASE_BADGE_FONT_SIZE_PX = 15;
-const BASE_NET_LABEL_FONT_SIZE_PX = 16;
-const BASE_NET_VALUE_FONT_SIZE_PX = 26;
-const BASE_NET_UNIT_FONT_SIZE_PX = 16;
-const BORDER_ALPHA = 0.14;
-const CARD_BG_DARK_ALPHA = 0.05;
-const CARD_BG_LIGHT_ALPHA = 0.04;
-const CARD_BORDER_DARK_ALPHA = 0.06;
-const CARD_BORDER_LIGHT_ALPHA = 0.10;
+const { CENTER } = Clutter.ActorAlign;
 
-function drawTrendChart(ctx, w, h, samples, accentHex) {
-    if (w === 0 || h === 0) return;
-
-    ctx.setOperator(CAIRO_OPERATOR_CLEAR);
-    ctx.paint();
-    ctx.setOperator(CAIRO_OPERATOR_OVER);
-
-    if (samples.length < 2) return;
-
-    const innerW = w - (CHART_PAD * 2);
-    const innerH = h - (CHART_PAD * 2);
-
-    const pointAt = (index) => {
-        const ratio = index / (samples.length - 1);
-        const value = Math.max(0, Math.min(1, samples[index]));
-        return [
-            CHART_PAD + ratio * innerW,
-            CHART_PAD + (1 - value) * innerH,
-        ];
-    };
-
-    const { r, g, b } = parseCssColor(accentHex);
-
-    ctx.setLineWidth(CHART_LINE_WIDTH);
-    ctx.setSourceRGBA(r, g, b, 1);
-    ctx.newPath();
-    const [startX, startY] = pointAt(0);
-    ctx.moveTo(startX, startY);
-    for (let i = 1; i < samples.length; i++) {
-        const [x, y] = pointAt(i);
-        ctx.lineTo(x, y);
-    }
-    ctx.stroke();
-    ctx.lineTo(w - CHART_PAD, CHART_PAD + innerH);
-    ctx.lineTo(CHART_PAD, CHART_PAD + innerH);
-    ctx.closePath();
-    ctx.setSourceRGBA(r, g, b, CHART_FILL_ALPHA);
-    ctx.fill();
-}
-
-function createValueUnitRow(fontCss, textColor, valueFontSize, unitFontSize) {
-    const row = new St.BoxLayout({
-        orientation: Clutter.Orientation.HORIZONTAL,
-        x_align: Clutter.ActorAlign.START,
+/** Processor, memory and network: beside each other in a wide card, under each other otherwise, as many as fit. */
+export function createSystemDashboardNode(config, w, h, x, y) {
+    const samples = { cpu: [], ram: [], down: [], up: [] };
+    let shown = [];
+    const percent = v => `${Math.round(v * 100)}%`;
+    const last = key => samples[key].at(-1) ?? 0;
+    const sync = keys => shown.filter(s => keys.includes(s.key)).forEach(s => {
+        if (s.label) s.label.text = s.words(last(s.key));
+        s.trace?.queue_repaint();
     });
-    const valueLabel = new St.Label({
-        text: '--',
-        style: `${fontCss}color: ${textColor}; font-size: ${valueFontSize}px; font-weight: 300;`,
-    });
-    const unitLabel = new St.Label({
-        text: '',
-        style: `${fontCss}color: ${textColor}; font-size: ${unitFontSize}px; opacity: ${LABEL_OPACITY};`,
-    });
-    row.add_child(valueLabel);
-    row.add_child(unitLabel);
-    return { row, valueLabel, unitLabel };
-}
-
-export function createSystemDashboardNode(config, width, height, xPosition, yPosition) {
-    const fontFamily = resolveExplicitFontFamily(config);
-    const fontCss = fontFamily ? `font-family: ${fontFamily}; ` : '';
-    const textColor = resolveWidgetForegroundColor(config);
-    const accentHex = config.globalAccentColor || '#3584e4';
-    const container = createWidgetContainer(config, width, height, xPosition, yPosition);
-    container.style += ` border: 1px solid ${cssColorToRgba(textColor, BORDER_ALPHA)};`;
-
-    const scale = Math.min(width / BASE_CONTAINER_WIDTH_PX, height / BASE_CONTAINER_HEIGHT_PX);
-    const cardPadding = Math.round(BASE_CARD_PADDING_PX * scale);
-    const cardRadius = Math.round(BASE_CARD_RADIUS_PX * scale);
-    const cardGap = Math.round(BASE_CARD_GAP_PX * scale);
-    const titleFontSize = Math.round(BASE_TITLE_FONT_SIZE_PX * scale);
-    const badgeFontSize = Math.round(BASE_BADGE_FONT_SIZE_PX * scale);
-    const netLabelFontSize = Math.round(BASE_NET_LABEL_FONT_SIZE_PX * scale);
-    const netValueFontSize = Math.round(BASE_NET_VALUE_FONT_SIZE_PX * scale);
-    const netUnitFontSize = Math.round(BASE_NET_UNIT_FONT_SIZE_PX * scale);
-    const isDarkSurface = isDarkBackgroundColor(resolveWidgetBackgroundColor(config));
-    const cardBg = cssColorToRgba(textColor, isDarkSurface ? CARD_BG_DARK_ALPHA : CARD_BG_LIGHT_ALPHA);
-    const cardBorderAlpha = isDarkSurface ? CARD_BORDER_DARK_ALPHA : CARD_BORDER_LIGHT_ALPHA;
-    const cardStyle = `background-color: ${cardBg}; border: 1px solid ${cssColorToRgba(textColor, cardBorderAlpha)}; border-radius: ${cardRadius}px; padding: ${cardPadding}px;`;
-
-    const createChartArea = () => new St.DrawingArea({
-        x_expand: true,
-        y_expand: true,
-        x_align: Clutter.ActorAlign.FILL,
-        y_align: Clutter.ActorAlign.FILL,
-    });
-
-    const createBadge = () => new St.Label({
-        text: '',
-        style: `${fontCss}color: ${textColor}; font-size: ${badgeFontSize}px; background-color: ${cssColorToRgba(textColor, 0.08)}; border-radius: 999px; padding: 2px 10px;`,
-        y_align: Clutter.ActorAlign.CENTER,
-    });
-
-    const createCardHeader = (titleText, badge) => {
-        const header = new St.BoxLayout({
-            orientation: Clutter.Orientation.HORIZONTAL,
-            x_expand: true,
-            style: `margin-bottom: ${Math.round(8 * scale)}px;`,
-        });
-        const titleLabel = new St.Label({
-            text: titleText,
-            style: `${fontCss}color: ${textColor}; font-size: ${titleFontSize}px; opacity: ${LABEL_OPACITY};`,
-            y_align: Clutter.ActorAlign.CENTER,
-            x_expand: true,
-        });
-        header.add_child(titleLabel);
-        if (badge) {
-            header.add_child(badge);
-        }
-        return { header, titleLabel };
-    };
-
-    const contentBox = new St.BoxLayout({
-        orientation: Clutter.Orientation.VERTICAL,
-        x_expand: true,
-        y_expand: true,
-        style: `padding: ${Math.round(10 * scale)}px; spacing: ${Math.round(10 * scale)}px;`,
-    });
-
-    const processorCard = new St.BoxLayout({
-        orientation: Clutter.Orientation.VERTICAL,
-        x_expand: true,
-        y_expand: true,
-        style: cardStyle,
-    });
-
-    const processorBadge = createBadge();
-    processorCard.add_child(createCardHeader('Processor', processorBadge).header);
-    const cpuChartArea = createChartArea();
-    processorCard.add_child(cpuChartArea);
-
-    const networkCard = new St.BoxLayout({
-        orientation: Clutter.Orientation.VERTICAL,
-        x_expand: true,
-        style: cardStyle,
-    });
-
-    const networkGrid = new St.BoxLayout({
-        orientation: Clutter.Orientation.HORIZONTAL,
-        x_expand: true,
-        style: `spacing: ${cardGap * 2}px;`,
-    });
-
-    const createNetworkStat = (labelText) => {
-        const stat = new St.BoxLayout({
-            orientation: Clutter.Orientation.VERTICAL,
-            x_expand: true,
-            style: `spacing: ${Math.round(4 * scale)}px;`,
-        });
-        const label = new St.Label({
-            text: labelText,
-            style: `${fontCss}color: ${textColor}; font-size: ${netLabelFontSize}px; opacity: ${LABEL_OPACITY};`,
-        });
-        const valueRow = createValueUnitRow(fontCss, textColor, netValueFontSize, netUnitFontSize);
-        stat.add_child(label);
-        stat.add_child(valueRow.row);
-        return { stat, valueLabel: valueRow.valueLabel, unitLabel: valueRow.unitLabel };
-    };
-
-    const downloadStat = createNetworkStat('Download');
-    const uploadStat = createNetworkStat('Upload');
-
-    networkGrid.add_child(downloadStat.stat);
-    networkGrid.add_child(uploadStat.stat);
-    networkCard.add_child(networkGrid);
-
-    contentBox.add_child(processorCard);
-    contentBox.add_child(networkCard);
-    container.add_child(contentBox);
-
-    let cpuSamples = [];
-
-    cpuChartArea.connect('repaint', (area) => {
-        const ctx = area.get_context();
-        const [w, h] = area.get_surface_size();
-        drawTrendChart(ctx, w, h, cpuSamples, accentHex);
-        ctx.$dispose();
-    });
-
-    const onCpuRamUpdate = (data) => {
-        cpuSamples.push(data.cpuProgress);
-        if (cpuSamples.length > CHART_MAX_SAMPLES) {
-            cpuSamples.shift();
-        }
-        processorBadge.set_text(`${Math.round(data.cpuProgress * PERCENTAGE_FACTOR)}%`);
-        cpuChartArea.queue_repaint();
-    };
-
-    const onNetworkUpdate = (data) => {
-        const setNetworkValue = (valueLabel, unitLabel, bytesPerSec) => {
-            const [value, unit] = formatBytesPerSecond(bytesPerSec).split(' ');
-            valueLabel.set_text(value);
-            unitLabel.set_text(` ${unit}`);
+    const ui = createCard(config, w, h, x, y, (ui, width, height) => {
+        shown = [];
+        const trace = (key, color, peak) => {
+            const c = parseCssColor(color);
+            const area = ui.draw((cr, a, b) => drawSparkline(cr, a, b, samples[key], peak(samples[key]), c.r, c.g, c.b, 0.9), { x_expand: true, y_expand: true });
+            shown.push({ key, trace: area });
+            return area;
         };
-        setNetworkValue(downloadStat.valueLabel, downloadStat.unitLabel, data.downloadSpeed);
-        setNetworkValue(uploadStat.valueLabel, uploadStat.unitLabel, data.uploadSpeed);
+        const value = (key, words, props) => {
+            const label = ui.text(words(last(key)), { weight: 600, digits: true, ...props });
+            shown.push({ key, label, words });
+            return label;
+        };
+        const panel = (children, props = {}) => {
+            const p = ui.column(children, { gap: 4, x_expand: true, y_expand: true, ...props });
+            p.style += ` padding: ${Math.round(9 * ui.u)}px ${Math.round(11 * ui.u)}px; border-radius: ${Math.round(12 * ui.u)}px; background-color: ${ui.ink(0.06)};`;
+            return p;
+        };
+        const wide = width / height > 1.7 && width > 330 * ui.u;
+        const count = wide ? 3 : Math.max(1, Math.min(3, Math.floor((height + 8) / 58)));
+        const each = wide ? height : (height - (count - 1) * 8) / count;
+        const charts = each > 74 * ui.u;
+        const load = (name, key, color) => panel([
+            ui.row([ui.text(name, { size: 12, weight: 500, alpha: 0.65, x_expand: true }), value(key, percent, { size: 15 })], { x_expand: true, ...(charts ? {} : { y_expand: true }) }),
+            ...(charts ? [trace(key, color, () => 1)] : []),
+        ]);
+        const flow = (name, key, color) => ui.column([
+            ui.text(name, { size: 11, weight: 500, alpha: 0.65 }), value(key, formatBytesPerSecond, { size: 14 }), ...(each > 100 * ui.u ? [trace(key, color, s => Math.max(1024, ...s))] : []),
+        ], { gap: 1, x_expand: true, y_expand: true, ...(each > 100 * ui.u ? {} : { y_align: CENTER }) });
+        const net = () => {
+            const both = ui.row([flow('Down', 'down', ui.accent), flow('Up', 'up', ui.ink(1))], { gap: 10, x_expand: true, y_expand: true });
+            both.layout_manager.homogeneous = true;
+            return panel([both]);
+        };
+        const cpu = () => load(width < 110 * ui.u ? 'CPU' : 'Processor', 'cpu', ui.accent);
+        const panels = [cpu, () => load('Memory', 'ram', ui.ink(1)), net];
+        // Two places: the network says more than memory does.
+        const picked = (count === 3 ? panels : count === 2 ? [cpu, net] : [cpu]).map(make => make());
+        const box = wide ? ui.row(picked, { gap: 8, x_expand: true, y_expand: true }) : ui.column(picked, { gap: 8, x_expand: true, y_expand: true });
+        box.layout_manager.homogeneous = true;
+        ui.body.add_child(box);
+    }, { padding: 10 });
+    const take = pairs => {
+        if (ui.gone()) return;
+        for (const [key, v] of pairs) {
+            samples[key].push(v);
+            if (samples[key].length > SPARK_SAMPLE_CAPACITY) samples[key].shift();
+        }
+        sync(pairs.map(([key]) => key));
     };
-
-    const releaseCpuRam = cpuRamEngine.subscribe(onCpuRamUpdate);
-    const releaseNetwork = networkEngine.subscribe(onNetworkUpdate);
-
-    registerWidgetCleanup(container, () => {
-        releaseCpuRam();
-        releaseNetwork();
-    });
-
-    return container;
+    ui.refresh();
+    ui.cleanup(cpuRamEngine.subscribe(d => take([['cpu', d.cpuProgress], ['ram', d.ramProgress]])));
+    ui.cleanup(networkEngine.subscribe(d => take([['down', d.downloadSpeed], ['up', d.uploadSpeed]])));
+    ui.cleanup(() => { shown = []; });
+    return ui.node;
 }

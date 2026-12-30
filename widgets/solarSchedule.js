@@ -2,38 +2,17 @@ import St from 'gi://St';
 import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
 import Clutter from 'gi://Clutter';
-import Cairo from 'gi://cairo';
 import Soup from 'gi://Soup?version=3.0';
-import { CAIRO_OPERATOR_CLEAR, CAIRO_OPERATOR_OVER, SECONDARY_OPACITY, cssColorToRgba, parseCssColor, resolveExplicitFontFamily, resolveWidgetBackgroundColor, resolveWidgetForegroundColor } from '../utils/widgetUtils.js';
-import { createWidgetContainer, registerWidgetCleanup, attachResponsiveScaler, startPollingTimer, connectTimerCleanup } from '../shell/widgetUIUtils.js';
-import { isActorDestroyed } from '../utils/actorLifecycle.js';
+import { createCard } from './cards/kit.js';
+import { parseCssColor } from '../utils/widgetUtils.js';
 
-const REF_WIDTH_PX = 240;
-const REF_HEIGHT_PX = 240;
-const CONTAINER_PADDING_V_PX = 18;
-const CONTAINER_PADDING_H_PX = 20;
-const HEADER_FONT_SIZE_PX = 14;
-const TIME_FONT_SIZE_PX = 15;
-const STATUS_FONT_SIZE_PX = 11;
-const METRIC_ICON_SIZE_PX = 18;
-const ARC_MARGIN_X_RATIO = 0.1;
-const ARC_BASE_PADDING_RATIO = 0.18;
-const ARC_SEGMENT_COUNT = 64;
-const ORB_RADIUS_PX = 5;
-const REFERENCE_DAY_MINUTES = 720;
-const MIN_ARCH_HEIGHT_FACTOR = 0.3;
-const GAUSS_EDGE_FALLOFF = 0.07;
-const ARCH_SIGMA_SPAN_FRACTION = 0.5 / Math.sqrt(2 * Math.log(1 / GAUSS_EDGE_FALLOFF));
-const ARC_TRACK_ALPHA = 0.15;
-const BORDER_ALPHA = 0.14;
-
-const SUNRISE_ICON_NAME = 'daytime-sunrise-symbolic';
-const SUNSET_ICON_NAME = 'daytime-sunset-symbolic';
-
-const UI_TICK_INTERVAL_MS = 30000;
-const SCHEDULE_REFRESH_SECONDS = 6 * 3600;
-const HTTP_STATUS_OK = 200;
-const decoder = new TextDecoder();
+const { CENTER } = Clutter.ActorAlign;
+const RISE = 'daytime-sunrise-symbolic';
+const SET = 'daytime-sunset-symbolic';
+const FULL_DAY = 720; // minutes of daylight at which the arch has its full height
+const SIGMA = 0.5 / Math.sqrt(2 * Math.log(1 / 0.07));
+const TICK_SECONDS = 30;
+const REFRESH_SECONDS = 6 * 3600;
 
 function nowMinutesOfDay() {
     const now = GLib.DateTime.new_now_local();
@@ -97,227 +76,90 @@ function systemUtcOffsetSeconds() {
     return GLib.DateTime.new_now_local().get_utc_offset() / GLib.USEC_PER_SEC;
 }
 
-export function createSunScheduleNode(config, width, height, xPosition, yPosition) {
-    const bgColor = resolveWidgetBackgroundColor(config);
-    const textColor = resolveWidgetForegroundColor(config);
-    const fontFamily = resolveExplicitFontFamily(config);
-    const fontCss = fontFamily ? `font-family: ${fontFamily}; ` : '';
-    const borderRadius = config.appliedBorderRadius || 0;
-    const accentHex = config.globalAccentColor || '#3584e4';
-    const accent = parseCssColor(accentHex);
-    const textRgb = parseCssColor(textColor);
-    const textRgba = (alpha) => cssColorToRgba(textColor, alpha);
-    const container = createWidgetContainer(config, width, height, xPosition, yPosition);
-
-    let scale = Math.min(width / REF_WIDTH_PX, height / REF_HEIGHT_PX);
-    let sunriseEvent = null; // {dateStr, minutes} or null — nearest sunrise for display
-    let sunsetEvent = null;  // {dateStr, minutes} or null — nearest sunset for display
-    let arcSunriseMinutes = null; // today's sunrise minutes for arc rendering
-    let arcSunsetMinutes = null;  // today's sunset minutes for arc rendering
+/** The sun's way over the day. Times sit under the arch, on both sides of it when wide; a tiny card shows the next one only. */
+export function createSunScheduleNode(config, w, h, x, y) {
+    let sunriseEvent = null, sunsetEvent = null; // { dateStr, minutes }: the nearest ones, for the words
+    let arcSunriseMinutes = null, arcSunsetMinutes = null; // one day's pair, for the arch
     let offsetShiftMinutes = 0;
-
-    const state = { timerId: null, refreshTimerId: null, cancellable: new Gio.Cancellable() };
-    const session = new Soup.Session();
-
+    const cancellable = new Gio.Cancellable();
+    const session = new Soup.Session({ timeout: 15 });
     const hasLocation = Number.isFinite(config.latitude) && Number.isFinite(config.longitude);
-
-    const mainBox = new St.BoxLayout({
-        orientation: Clutter.Orientation.VERTICAL,
-        x_expand: true,
-        y_expand: true,
-    });
-    container.add_child(mainBox);
-
-    const cityLabel = new St.Label({
-        text: config.city || 'Unknown location',
-        x_expand: true,
-    });
-    mainBox.add_child(cityLabel);
-
-    const arcCanvas = new St.DrawingArea({ x_expand: true, y_expand: true });
-    arcCanvas.connect('repaint', drawArcCanvas);
-    mainBox.add_child(arcCanvas);
-
-    const separator = new St.Widget({ x_expand: true, style: 'height: 1px;' });
-    mainBox.add_child(separator);
-
-    const footerBox = new St.BoxLayout({
-        orientation: Clutter.Orientation.HORIZONTAL,
-        x_align: Clutter.ActorAlign.FILL,
-    });
-
-    const buildMetricItem = (iconName) => {
-        const itemBox = new St.BoxLayout({
-            orientation: Clutter.Orientation.HORIZONTAL,
-            style: 'spacing: 8px;',
-        });
-        const icon = new St.Icon({
-            icon_name: iconName,
-            icon_size: METRIC_ICON_SIZE_PX,
-            y_align: Clutter.ActorAlign.CENTER,
-        });
-        const infoBox = new St.BoxLayout({
-            orientation: Clutter.Orientation.VERTICAL,
-            style: 'spacing: 1px;',
-        });
-        const timeLabel = new St.Label({ text: '--:--' });
-        const statusLabel = new St.Label({ text: '' });
-        infoBox.add_child(timeLabel);
-        infoBox.add_child(statusLabel);
-        itemBox.add_child(icon);
-        itemBox.add_child(infoBox);
-        return { itemBox, icon, timeLabel, statusLabel };
+    const known = () => arcSunriseMinutes !== null && arcSunsetMinutes > arcSunriseMinutes;
+    const until = event => {
+        const days = _dateToDayIndex(event.dateStr) - _dateToDayIndex(todayLocationDateStr(offsetShiftMinutes));
+        return days * 1440 + event.minutes - nowInLocationMinutes(offsetShiftMinutes);
     };
 
-    const sunriseItem = buildMetricItem(SUNRISE_ICON_NAME);
-    const sunsetItem = buildMetricItem(SUNSET_ICON_NAME);
-    const footerSpacer = new St.Widget({ x_expand: true });
-    footerBox.add_child(sunriseItem.itemBox);
-    footerBox.add_child(footerSpacer);
-    footerBox.add_child(sunsetItem.itemBox);
-    mainBox.add_child(footerBox);
-
-    function updateMetric(item, event, nowMinutes) {
-        if (!event) {
-            item.timeLabel.text = '--:--';
-            item.statusLabel.text = '';
+    const ui = createCard(config, w, h, x, y, (ui, width, height) => {
+        const metric = (icon, event, { align = Clutter.ActorAlign.START, stacked = false } = {}) => {
+            const words = ui.column([
+                ui.text(event ? formatClock(event.minutes) : '--:--', { size: 15, weight: 600, digits: true, x_align: align }),
+                ...(height > 110 || stacked ? [ui.text(event ? formatCountdown(until(event)) : hasLocation ? '' : 'Set location', { size: 11, alpha: 0.6, x_align: align })] : []),
+            ], { gap: 0 });
+            const sign = ui.icon(icon, { size: 18, alpha: 0.7, ...(stacked ? { x_align: align } : {}) });
+            return stacked ? ui.column([sign, words], { gap: 3, y_align: CENTER }) : ui.row([sign, words], { gap: 6 });
+        };
+        if (Math.min(width, height) < 70 && width / height < 2) {
+            const risesNext = sunriseEvent && until(sunriseEvent) > 0;
+            const next = risesNext ? sunriseEvent : sunsetEvent;
+            const time = next ? formatClock(next.minutes) : '--:--';
+            ui.body.add_child(ui.column([
+                ui.icon(risesNext ? RISE : SET, { size: Math.min(24, height * 0.42) / ui.u, x_align: CENTER }),
+                ui.text(time, { px: ui.fit('00:00', width, height * 0.45, { weight: 600, max: 22 }), weight: 600, digits: true, x_align: CENTER }),
+            ], { gap: 2, x_expand: true, y_expand: true, y_align: CENTER }));
             return;
         }
-        item.timeLabel.text = formatClock(event.minutes);
-        const todayStr = todayLocationDateStr(offsetShiftMinutes);
-        const dateDiff = _dateToDayIndex(event.dateStr) - _dateToDayIndex(todayStr);
-        const delta = dateDiff * 1440 + event.minutes - nowMinutes;
-        item.statusLabel.text = formatCountdown(delta);
-    }
-
-    function renderDynamic() {
-        const now = nowInLocationMinutes(offsetShiftMinutes);
-        updateMetric(sunriseItem, sunriseEvent, now);
-        updateMetric(sunsetItem, sunsetEvent, now);
-        if (!hasLocation)
-            sunsetItem.statusLabel.text = 'Set location';
-        if (container.mapped)
-            arcCanvas.queue_repaint();
-    }
-
-    function sunProgress() {
-        if (arcSunriseMinutes === null || arcSunsetMinutes === null || arcSunsetMinutes <= arcSunriseMinutes)
-            return null;
-        const now = nowInLocationMinutes(offsetShiftMinutes);
-        if (now <= arcSunriseMinutes || now >= arcSunsetMinutes)
-            return null;
-        return (now - arcSunriseMinutes) / (arcSunsetMinutes - arcSunriseMinutes);
-    }
-
-    /**
-     * The arch always spans the same fixed, centered base. The city's day
-     * length only sets the height: 12h of daylight is the full-height
-     * baseline, shorter days render lower, longer days cap at full height.
-     */
-    function archHeightFactor() {
-        const { dayLength } = daylightWindow();
-        return Math.max(MIN_ARCH_HEIGHT_FACTOR, Math.min(1, dayLength / REFERENCE_DAY_MINUTES));
-    }
-
-    function traceArch(ctx, leftX, spanX, baseY, radiusY, startT, endT) {
-        ctx.newSubPath();
-        for (let i = 0; i <= ARC_SEGMENT_COUNT; i++) {
-            const t = startT + ((endT - startT) * i) / ARC_SEGMENT_COUNT;
-            const x = leftX + t * spanX;
-            const y = baseY - radiusY * Math.exp(-((t - 0.5) ** 2) / (2 * ARCH_SIGMA_SPAN_FRACTION * ARCH_SIGMA_SPAN_FRACTION));
-            if (i === 0)
-                ctx.moveTo(x, y);
-            else
-                ctx.lineTo(x, y);
+        const arch = ui.draw((cr, a, b) => {
+            const line = Math.max(2, 2.5 * ui.u);
+            const orb = 5 * ui.u;
+            const ink = parseCssColor(ui.ink(1)), accent = parseCssColor(ui.accent);
+            const now = nowInLocationMinutes(offsetShiftMinutes);
+            const night = known() && (now < arcSunriseMinutes || now > arcSunsetMinutes);
+            const tallness = known() ? Math.max(0.3, Math.min(1, (arcSunsetMinutes - arcSunriseMinutes) / FULL_DAY)) : 1;
+            const high = (b - orb * 2) * tallness;
+            const at = t => [orb + t * (a - orb * 2), b - orb - high * Math.exp(-((t - 0.5) ** 2) / (2 * SIGMA * SIGMA))];
+            const trace = end => { for (let i = 0; i <= 64; i++) { const [px, py] = at(end * i / 64); if (i) cr.lineTo(px, py); else cr.moveTo(px, py); } };
+            cr.setLineCap(1);
+            cr.setLineWidth(line);
+            const track = night ? accent : ink;
+            cr.setSourceRGBA(track.r, track.g, track.b, night ? 0.35 : 0.2);
+            trace(1);
+            cr.stroke();
+            if (!known() || night) return;
+            const t = (now - arcSunriseMinutes) / (arcSunsetMinutes - arcSunriseMinutes);
+            cr.setSourceRGBA(accent.r, accent.g, accent.b, 1);
+            trace(t);
+            cr.stroke();
+            const [ox, oy] = at(t);
+            cr.arc(ox, oy, orb, 0, Math.PI * 2);
+            cr.fill();
+        }, { x_expand: true, y_expand: true });
+        const city = config.city || 'Unknown location';
+        if (width / height > 2.2) {
+            // Room for the city over the arch only when the card is not too flat.
+            const middle = ui.column([...(height > 70 ? [ui.text(city, { size: 12, weight: 600, alpha: 0.6, x_align: CENTER })] : []), arch], { gap: 4, x_expand: true, y_expand: true });
+            ui.body.add_child(ui.row([metric(RISE, sunriseEvent, { align: CENTER, stacked: true }), middle, metric(SET, sunsetEvent, { align: CENTER, stacked: true })], { gap: 16, x_expand: true, y_expand: true }));
+            return;
         }
-        ctx.stroke();
-    }
+        const narrow = width < 190 * ui.u;
+        const most = Math.round(width * 0.75);
+        if (height - 100 * ui.u > most) arch.set({ y_expand: false, height: most });
+        const pair = narrow && height / width > 1.4
+            ? ui.column([metric(RISE, sunriseEvent), metric(SET, sunsetEvent)], { gap: 8 })
+            : ui.row([ui.text(sunriseEvent ? formatClock(sunriseEvent.minutes) : '--:--', { size: 14, weight: 600, digits: true, x_expand: true }), ui.text(sunsetEvent ? formatClock(sunsetEvent.minutes) : '--:--', { size: 14, weight: 600, digits: true })], { x_expand: true });
+        const foot = narrow ? pair : ui.row([metric(RISE, sunriseEvent), new St.Widget({ x_expand: true }), metric(SET, sunsetEvent)], { x_expand: true });
+        ui.body.add_child(ui.column([ui.heading(city), arch, foot], { gap: 8, x_expand: true, y_expand: true, ...(arch.y_expand ? {} : { y_align: CENTER }) }));
+    });
 
-    function daylightWindow() {
-        if (arcSunriseMinutes !== null && arcSunsetMinutes !== null && arcSunsetMinutes > arcSunriseMinutes)
-            return { dayLength: arcSunsetMinutes - arcSunriseMinutes };
-        // placeholder full-height arch until a real schedule arrives
-        return { dayLength: REFERENCE_DAY_MINUTES };
-    }
-
-    function isNight() {
-        if (arcSunriseMinutes === null || arcSunsetMinutes === null)
-            return false;
-        const now = nowInLocationMinutes(offsetShiftMinutes);
-        return now < arcSunriseMinutes || now > arcSunsetMinutes;
-    }
-
-    function drawArcCanvas(canvas) {
-        const ctx = canvas.get_context();
-        const [canvasWidth, canvasHeight] = canvas.get_surface_size();
-        if (canvasWidth <= 0 || canvasHeight <= 0) return;
-        ctx.setOperator(CAIRO_OPERATOR_CLEAR);
-        ctx.paint();
-        ctx.setOperator(CAIRO_OPERATOR_OVER);
-
-        const marginX = canvasWidth * ARC_MARGIN_X_RATIO;
-        const basePadding = canvasHeight * ARC_BASE_PADDING_RATIO;
-        const lineWidth = Math.max(1, Math.round(3 * scale));
-        const trackWidth = Math.max(1, Math.round(2 * scale));
-        const leftX = marginX + lineWidth + 1;
-        const rightX = canvasWidth - marginX - lineWidth - 1;
-        const spanX = Math.max(1, rightX - leftX);
-        const availableHeight = canvasHeight - basePadding - lineWidth - 1;
-        const radiusY = Math.max(1, availableHeight * archHeightFactor());
-        const baseY = canvasHeight - basePadding;
-
-        // after sundown the arch switches from muted text to the accent color
-        const bellColor = isNight() ? accent : textRgb;
-
-        ctx.setLineCap(Cairo.LineCap.ROUND);
-
-        ctx.setSourceRGBA(bellColor.r, bellColor.g, bellColor.b, ARC_TRACK_ALPHA);
-        ctx.setLineWidth(trackWidth);
-        traceArch(ctx, leftX, spanX, baseY, radiusY, 0, 1);
-
-        const progress = sunProgress();
-        if (progress !== null) {
-            ctx.setSourceRGBA(accent.r, accent.g, accent.b, 1);
-            ctx.setLineWidth(lineWidth);
-            traceArch(ctx, leftX, spanX, baseY, radiusY, 0, progress);
-
-            const orbX = leftX + progress * spanX;
-            const orbY = baseY - radiusY * Math.exp(-((progress - 0.5) ** 2) / (2 * ARCH_SIGMA_SPAN_FRACTION * ARCH_SIGMA_SPAN_FRACTION));
-            const orbRadius = ORB_RADIUS_PX * scale;
-
-            ctx.setSourceRGBA(accent.r, accent.g, accent.b, 1);
-            ctx.newSubPath();
-            ctx.arc(orbX, orbY, orbRadius, 0, 2 * Math.PI);
-            ctx.fill();
-        }
-        ctx.$dispose();
-    }
-
-    // Defer first repaint until the DrawingArea is mapped to the stage,
-    // avoiding Clutter "needs an allocation" warnings.
-    if (container.mapped) {
-        renderDynamic();
-    } else {
-        const mappedId = container.connect('notify::mapped', () => {
-            container.disconnect(mappedId);
-            if (!isActorDestroyed(container))
-                renderDynamic();
-        });
-    }
-
-    function fetchSchedule() {
-        if (!hasLocation || isActorDestroyed(container)) return;
-        const url = `https://api.open-meteo.com/v1/forecast?latitude=${config.latitude}`
-            + `&longitude=${config.longitude}&daily=sunrise,sunset&timezone=auto&forecast_days=3&previous_day=1`;
+    const load = () => {
+        const url = `https://api.open-meteo.com/v1/forecast?latitude=${config.latitude}&longitude=${config.longitude}&daily=sunrise,sunset&timezone=auto&forecast_days=3&past_days=1`;
         const message = Soup.Message.new('GET', url);
-        session.send_and_read_async(message, GLib.PRIORITY_DEFAULT, state.cancellable, (sourceObject, result) => {
-            if (isActorDestroyed(container)) return;
+        session.send_and_read_async(message, GLib.PRIORITY_DEFAULT, cancellable, (s, res) => {
             try {
-                if (message.get_status() !== HTTP_STATUS_OK) return;
-                const bytes = sourceObject.send_and_read_finish(result);
-                if (!bytes || bytes.get_size() === 0) return;
-                const payload = JSON.parse(decoder.decode(bytes.get_data()));
-                const daily = payload && payload.daily ? payload.daily : {};
+                const text = new TextDecoder().decode(s.send_and_read_finish(res).get_data());
+                if (ui.gone() || message.status_code !== 200) return;
+                const payload = JSON.parse(text);
+                const daily = payload.daily ?? {};
 
                 const locationOffsetSeconds = Number.isFinite(payload.utc_offset_seconds)
                     ? payload.utc_offset_seconds
@@ -409,64 +251,18 @@ export function createSunScheduleNode(config, width, height, xPosition, yPositio
                     if (m !== null) sunsetEvent = {dateStr: todayStr, minutes: m};
                 }
 
-                renderDynamic();
-            } catch (_err) {
-                /* keep previous schedule until the next refresh */
+                ui.refresh();
+            } catch {
+                /* the last schedule stays until the next try */
             }
         });
-    }
-
-    connectTimerCleanup(container, state);
-    registerWidgetCleanup(container, () => {
-        if (state.refreshTimerId) {
-            GLib.Source.remove(state.refreshTimerId);
-            state.refreshTimerId = null;
-        }
-        session.abort();
-        state.cancellable.cancel();
-    });
-
-    function applyLayout(currentWidth, currentHeight) {
-        if (!currentWidth || !currentHeight) return;
-        scale = Math.min(currentWidth / REF_WIDTH_PX, currentHeight / REF_HEIGHT_PX);
-        const px = (v) => Math.max(1, Math.round(v * scale));
-
-        container.style = `${fontCss}background-color: ${bgColor}; border-radius: ${borderRadius}px;`
-            + `padding: ${px(CONTAINER_PADDING_V_PX)}px ${px(CONTAINER_PADDING_H_PX)}px;`
-            + `border: 1px solid ${textRgba(BORDER_ALPHA)};`;
-
-        cityLabel.style = `${fontCss}font-size: ${px(HEADER_FONT_SIZE_PX)}px;`
-            + `color: ${textColor}; opacity: ${SECONDARY_OPACITY};`;
-        separator.style = `height: 1px; background-color: ${textRgba(0.12)}; margin: ${px(6)}px 0;`;
-
-        for (const item of [sunriseItem, sunsetItem]) {
-            item.icon.style = `color: ${textColor}; opacity: 0.7;`;
-            item.icon.set_icon_size(px(METRIC_ICON_SIZE_PX));
-            item.timeLabel.style = `${fontCss}font-size: ${px(TIME_FONT_SIZE_PX)}px;`
-                + `color: ${textColor};`;
-            item.statusLabel.style = `${fontCss}font-size: ${px(STATUS_FONT_SIZE_PX)}px;`
-                + `color: ${textColor}; opacity: ${SECONDARY_OPACITY};`;
-        }
-
-        mainBox.style = `spacing: ${px(6)}px;`;
-
-        renderDynamic();
-    }
-
-    applyLayout(width, height);
-    attachResponsiveScaler(container, REF_WIDTH_PX, REF_HEIGHT_PX, (_ratio, w, h) => {
-        if (isActorDestroyed(container)) return;
-        applyLayout(w, h);
-    });
-
-    startPollingTimer(renderDynamic, UI_TICK_INTERVAL_MS, state);
-    fetchSchedule();
+    };
+    const timers = [GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, TICK_SECONDS, () => { if (ui.node.mapped) ui.refresh(); return GLib.SOURCE_CONTINUE; })];
     if (hasLocation) {
-        state.refreshTimerId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, SCHEDULE_REFRESH_SECONDS, () => {
-            fetchSchedule();
-            return GLib.SOURCE_CONTINUE;
-        });
+        timers.push(GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, REFRESH_SECONDS, () => { load(); return GLib.SOURCE_CONTINUE; }));
+        load();
     }
-
-    return container;
+    ui.cleanup(() => { timers.forEach(id => GLib.Source.remove(id)); cancellable.cancel(); session.abort(); });
+    ui.refresh();
+    return ui.node;
 }

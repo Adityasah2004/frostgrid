@@ -1,6 +1,6 @@
-# Contributing to Gridgets
+# Contributing to Frostgrid
 
-Thank you for your interest in contributing to Gridgets. This guide covers how to report issues, request features, and submit code changes.
+Thank you for your interest in contributing to Frostgrid. This guide covers how to report issues, request features, and submit code changes.
 
 ## Code of Conduct
 
@@ -12,7 +12,7 @@ If you experience unacceptable behavior, report it by opening an issue or contac
 
 Before reporting a bug, please:
 
-- Search the [issue tracker](https://github.com/rebatnaath/gridgets/issues) for an existing report.
+- Search the [issue tracker](https://github.com/Adityasah2004/frostgrid/issues) for an existing report.
 - Include the GNOME Shell version and your desktop environment (Wayland or X11).
 - Describe the expected behavior and the actual behavior.
 - Include any relevant errors from the GNOME Shell log, for example:

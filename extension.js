@@ -6,13 +6,20 @@ import Gio from 'gi://Gio';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { DesktopGrid } from './desktopGrid/index.js';
 import { clearMoodStoreCache } from './utils/moodStore.js';
-import { clearGeocodeCache } from './widgets/weather/weatherCommon.js';
+import { clearGeocodeCache } from './widgets/weather/weatherData.js';
 import { clearArtworkCaches } from './widgets/music/artwork.js';
 import { clearRssEngines } from './utils/rssEngine.js';
-import { clearEnsuredDirectories } from './utils/widgetUtils.js';
+import { clearEnsuredDirectories, purgeOrphanedCardData } from './utils/widgetUtils.js';
+import { history } from './utils/history.js';
+import { Peek } from './shell/peek.js';
+import { LayoutClock } from './shell/layoutClock.js';
+import { WallpaperAccent } from './shell/wallpaperAccent.js';
 import { clearMusicPlaybackState } from './widgets/music/playbackState.js';
 import { clearMusicPolls } from './widgets/music/index.js';
 import { screenTimeEngine } from './utils/screenTimeEngine.js';
+
+// Extensions are switched off and on around the lock screen; this runs once per login.
+let purged = false;
 
 export default class GridgetsExtension extends Extension {
     enable() {
@@ -36,7 +43,13 @@ export default class GridgetsExtension extends Extension {
 
         this._screenTimeRelease = screenTimeEngine.acquire();
 
+        if (!purged) purgeOrphanedCardData(this._settings);
+        purged = true;
+        history.start(this._settings);
+        this._wallpaperAccent = new WallpaperAccent(this._settings, this._interfaceSettings);
         this._createAndShowGrids();
+        this._peek = new Peek(this._settings, () => this._desktopGrids);
+        this._layoutClock = new LayoutClock(this._settings, name => this._desktopGrids[0]?.toast(name));
 
         this._monitorsChangedId = Main.layoutManager.connect('monitors-changed', () => {
             this._rebuildGrids();
@@ -55,6 +68,11 @@ export default class GridgetsExtension extends Extension {
     }
 
     disable() {
+        this._peek.destroy();
+        this._layoutClock.destroy();
+        this._wallpaperAccent.destroy();
+        history.stop();
+        this._peek = this._layoutClock = this._wallpaperAccent = null;
         if (this._monitorsChangedId > 0) {
             Main.layoutManager.disconnect(this._monitorsChangedId);
             this._monitorsChangedId = 0;
@@ -131,6 +149,7 @@ export default class GridgetsExtension extends Extension {
     }
 
     _rebuildGrids() {
+        this._peek.close(true);
         this._removeAllGrids();
         this._createAndShowGrids();
     }

@@ -1,17 +1,16 @@
 import Clutter from 'gi://Clutter';
+import GLib from 'gi://GLib';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {
     COLUMNS_COUNT,
-    ROWS_COUNT,
     GRID_MARGIN_PX,
     checkOverlap,
-    calculateResizedDimensions,
     calculateGridDimensions,
     getWidgets,
-    saveWidgets,
-    deleteCacheFile
 } from '../utils/widgetUtils.js';
-import { getWidgetsForMonitor, getPanelHeight, getEffectiveMonitorIndex } from './helpers.js';
+import { nearestFreeSpot } from '../utils/layoutPlanner.js';
+import { settleStacks, stackOf } from '../utils/stacks.js';
+import { getWidgetsForMonitor, getPanelHeight } from './helpers.js';
 import { registerWidgetCleanup } from '../shell/widgetUIUtils.js';
 import { openWidgetContextMenu } from './contextMenu.js';
 import {
@@ -20,13 +19,63 @@ import {
     DRAG_MOTION_THRESHOLD_PX,
 } from './constants.js';
 
+function dropSpot(grid, node, widgetData) {
+    const cell = grid.cellTotalWidth;
+    const { width, height } = widgetData;
+    const rect = {
+        id: widgetData.id, width, height,
+        x: Math.max(0, Math.min(grid.gridCols - width, Math.round((node.x - GRID_MARGIN_PX) / cell))),
+        y: Math.max(0, Math.min(grid.gridRows - height, Math.round((node.y - GRID_MARGIN_PX) / cell))),
+    };
+    return nearestFreeSpot(grid.activeWidgets().filter(w => w.id !== widgetData.id), rect, grid.gridCols, grid.gridRows);
+}
+
+/** Resting a held card on another for a moment offers to stack them; passing over does not. */
+const STACK_DWELL_MS = 420;
+
+function cardUnder(grid, widgetData, stageX, stageY) {
+    const x = (stageX - grid.x - GRID_MARGIN_PX) / grid.cellTotalWidth;
+    const y = (stageY - grid.y - GRID_MARGIN_PX) / grid.cellTotalWidth;
+    return grid.activeWidgets().find(w => w.id !== widgetData.id && x >= w.x && x < w.x + w.width && y >= w.y && y < w.y + w.height) ?? null;
+}
+
+function stopDwell(state) {
+    if (state.dwellId) GLib.Source.remove(state.dwellId);
+    state.dwellId = 0;
+}
+
+function trackStacking(state, grid, widgetData, stageX, stageY) {
+    const under = cardUnder(grid, widgetData, stageX, stageY);
+    if ((under?.id ?? null) === state.overId) return;
+    stopDwell(state);
+    state.overId = under?.id ?? null;
+    state.stackOn = null;
+    if (!under) return;
+    state.dwellId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, STACK_DWELL_MS, () => {
+        state.dwellId = 0;
+        if (state.isDragging) {
+            state.stackOn = under.id;
+            grid.showLanding(under, true);
+        }
+        return GLib.SOURCE_REMOVE;
+    });
+}
+
 function endDrag(state, grid, node, widgetData) {
     if (state.dragMotionId) { global.stage.disconnect(state.dragMotionId); state.dragMotionId = 0; }
     if (state.dragReleaseId) { global.stage.disconnect(state.dragReleaseId); state.dragReleaseId = 0; }
     if (state.isDragging) {
         state.isDragging = false;
+        const { stackOn } = state;
+        stopDwell(state);
+        state.overId = state.stackOn = null;
+        node.ease({ scale_x: 1, scale_y: 1, opacity: 255, duration: 180, mode: Clutter.AnimationMode.EASE_OUT_CUBIC });
+        if (stackOn && grid.joinCards(widgetData.id, stackOn)) {
+            grid.hideLanding();
+            return;
+        }
 
-        const widgets = getWidgets(grid.settings);
+        const widgets = settleStacks(getWidgets(grid.settings));
         const targetWidget = widgets.find(w => w.id === widgetData.id);
 
         if (targetWidget) {
@@ -77,36 +126,27 @@ function endDrag(state, grid, node, widgetData) {
                     targetWidget.monitor = isPrimary ? 'primary' : String(targetMonitorIndex);
                     // applyLocalWidgetLayout seeds diff guard, so drop node
                     // explicitly and let destination grid recreate it.
-                    const movedNode = grid.widgetNodes.get(targetWidget.id);
-                    if (movedNode) {
-                        movedNode.destroy();
-                        grid.widgetNodes.delete(targetWidget.id);
-                        grid._nodeConfigs.delete(targetWidget.id);
+                    for (const { id } of stackOf(widgets, targetWidget)) {
+                        const movedNode = grid.widgetNodes.get(id);
+                        grid.widgetNodes.delete(id);
+                        grid._nodeConfigs.delete(id);
+                        movedNode?.destroy();
                     }
                     grid.applyLocalWidgetLayout(widgets);
                 } else {
                     grid._repositionNode(targetWidget.id, targetWidget.width, targetWidget.height, state.origGridX, state.origGridY);
                 }
             } else {
-                const activeWidgets = getWidgetsForMonitor(widgets, grid.targetMonitorIndex, true);
-                const gridCols = grid.gridCols || COLUMNS_COUNT;
-                const gridRows = grid.gridRows || ROWS_COUNT;
-                const otherWidgets = activeWidgets.filter(widget => widget.id !== widgetData.id);
-
-                const targetCol = Math.max(0, Math.min(gridCols - targetWidget.width, Math.round((node.x - GRID_MARGIN_PX) / grid.cellTotalWidth)));
-                const targetRow = Math.max(0, Math.min(gridRows - targetWidget.height, Math.round((node.y - GRID_MARGIN_PX) / grid.cellTotalHeight)));
-
-                if (!checkOverlap(targetCol, targetRow, targetWidget.width, targetWidget.height, otherWidgets)) {
-                    targetWidget.x = targetCol;
-                    targetWidget.y = targetRow;
+                const spot = dropSpot(grid, node, widgetData);
+                if (spot) {
+                    targetWidget.x = spot.x;
+                    targetWidget.y = spot.y;
                     grid.applyLocalWidgetLayout(widgets);
-                    grid._repositionNode(targetWidget.id, targetWidget.width, targetWidget.height, targetCol, targetRow);
-                } else {
-                    grid._repositionNode(targetWidget.id, targetWidget.width, targetWidget.height, state.origGridX, state.origGridY);
                 }
+                grid._repositionNode(targetWidget.id, targetWidget.width, targetWidget.height, targetWidget.x, targetWidget.y);
             }
         }
-        grid.constructor.toggleAllGridOverlays(false);
+        grid.hideLanding();
     }
 }
 
@@ -131,7 +171,7 @@ function cancelInterruptedDrag(grid) {
 export function attachDragHandlers(grid, node, widgetData) {
     let pressX = 0;
     let pressY = 0;
-    const state = { isDragging: false, dragMotionId: 0, dragReleaseId: 0, startX: 0, startY: 0, origGridX: 0, origGridY: 0 };
+    const state = { isDragging: false, dragMotionId: 0, dragReleaseId: 0, startX: 0, startY: 0, origGridX: 0, origGridY: 0, overId: null, stackOn: null, dwellId: 0 };
 
     const finishDrag = () => {
         const currentDrag = getActiveDrag(grid);
@@ -145,7 +185,7 @@ export function attachDragHandlers(grid, node, widgetData) {
             return Clutter.EVENT_STOP;
         }
 
-        if (event.get_button() === BUTTON_PRIMARY) {
+        if (event.get_button() === BUTTON_PRIMARY && !grid.settings.get_boolean('lock-layout')) {
             cancelInterruptedDrag(grid);
 
             [pressX, pressY] = event.get_coords();
@@ -170,11 +210,18 @@ export function attachDragHandlers(grid, node, widgetData) {
 
                 if (!state.isDragging && (Math.abs(dx) > DRAG_MOTION_THRESHOLD_PX || Math.abs(dy) > DRAG_MOTION_THRESHOLD_PX)) {
                     state.isDragging = true;
-                    grid.constructor.toggleAllGridOverlays(true);
+                    node.set_pivot_point(0.5, 0.5);
+                    grid.raiseNode(node);
+                    node.ease({ scale_x: 1.03, scale_y: 1.03, opacity: 235, duration: 140, mode: Clutter.AnimationMode.EASE_OUT_QUAD });
                 }
 
                 if (state.isDragging) {
+                    node.remove_transition('x');
+                    node.remove_transition('y');
                     node.set_position(state.startX + dx, state.startY + dy);
+                    trackStacking(state, grid, widgetData, curX, curY);
+                    const spot = state.stackOn ? null : dropSpot(grid, node, widgetData);
+                    if (spot) grid.showLanding(spot);
                     return Clutter.EVENT_STOP;
                 }
                 return Clutter.EVENT_PROPAGATE;
@@ -200,49 +247,7 @@ export function attachDragHandlers(grid, node, widgetData) {
 }
 
 function cancelInterruptedDragForState(state) {
+    stopDwell(state);
     if (state.dragMotionId) { global.stage.disconnect(state.dragMotionId); state.dragMotionId = 0; }
     if (state.dragReleaseId) { global.stage.disconnect(state.dragReleaseId); state.dragReleaseId = 0; }
-}
-
-export function onWidgetResized(grid, widgetId, newCols, newRows, newX) {
-    const allWidgets = getWidgets(grid.settings);
-    const monitorMode = grid.settings.get_string('global-monitor') || 'primary';
-    const isEachMode = (monitorMode === 'each');
-    const activeWidgets = getWidgetsForMonitor(allWidgets, getEffectiveMonitorIndex(grid.targetMonitorIndex, grid.settings), isEachMode);
-    const widget = activeWidgets.find(activeWidget => activeWidget.id === widgetId);
-    if (!widget) return;
-
-    const otherWidgets = activeWidgets.filter(activeWidget => activeWidget.id !== widgetId);
-    const gridCols = grid.gridCols || COLUMNS_COUNT;
-    const gridRows = grid.gridRows || ROWS_COUNT;
-    const { validCols, validRows, validX } = calculateResizedDimensions(widget, newCols, newRows, newX, otherWidgets, gridCols, gridRows);
-
-    if (!checkOverlap(validX, widget.y, validCols, validRows, otherWidgets)) {
-        const targetWidget = allWidgets.find(existingWidget => existingWidget.id === widgetId);
-        if (targetWidget) {
-            targetWidget.width = validCols;
-            targetWidget.height = validRows;
-            targetWidget.x = validX;
-            grid.applyLocalWidgetLayout(allWidgets);
-            grid._repositionNode(widgetId, validCols, validRows, validX, widget.y);
-        }
-    }
-}
-
-export function onWidgetDeleted(grid, widgetId) {
-    const widgets = getWidgets(grid.settings);
-    const targetWidget = widgets.find(widget => widget.id === widgetId);
-    if (targetWidget) {
-        if (targetWidget.type === 'notes') {
-            deleteCacheFile('notes', widgetId);
-        } else if (targetWidget.type === 'clipboard') {
-            deleteCacheFile('clipboard', widgetId);
-        } else if (targetWidget.type === 'todo') {
-            deleteCacheFile('todos', widgetId);
-        } else if (targetWidget.type === 'github') {
-            deleteCacheFile('github', widgetId);
-        }
-    }
-    const remainingWidgets = widgets.filter(widget => widget.id !== widgetId);
-    saveWidgets(grid.settings, remainingWidgets);
 }

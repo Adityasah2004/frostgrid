@@ -15,12 +15,11 @@ const TEMPERATURE_FAHRENHEIT_OFFSET = 32;
 /** Cairo drawing constants — GJS doesn't expose these as named enums. */
 export const CAIRO_OPERATOR_CLEAR = 0;
 export const CAIRO_OPERATOR_OVER = 2;
-export const CAIRO_LINE_CAP_ROUND = 1;
 
 export const COLUMNS_COUNT = 50;
 export const ROWS_COUNT = 16;
-export const GRID_GAP_PX = 4;
-export const GRID_MARGIN_PX = 4;
+export const GRID_GAP_PX = 10;
+export const GRID_MARGIN_PX = 10;
 
 
 export const MIN_WIDGET_SIZES = Object.freeze({
@@ -40,7 +39,26 @@ export const MIN_WIDGET_SIZES = Object.freeze({
     'screen-time': { minCols: 6, minRows: 3 },
     'calendar-grid': { minCols: 4, minRows: 4 },
     'mood': { minCols: 4, minRows: 2 },
+    'github': { minCols: 6, minRows: 4 },
+    'todo': { minCols: 4, minRows: 3 },
+    'system-dashboard': { minCols: 3, minRows: 3 },
+    'pomodoro-focus': { minCols: 6, minRows: 3 },
+    'lyrics': { minCols: 4, minRows: 3 },
+    'habits': { minCols: 6, minRows: 3 },
+    'controls': { minCols: 5, minRows: 2 },
+    'today': { minCols: 4, minRows: 3 },
+    'up-next': { minCols: 4, minRows: 2 },
+    'storage': { minCols: 4, minRows: 2 },
 });
+
+/** Cards without a background: their text sits straight on the wallpaper. */
+export const isBare = widget => widget.type === 'time' && widget.layout === 'mond';
+
+/** The smallest footprint a card can be resized to. */
+export function minSizeFor(widget) {
+    if (isBare(widget)) return { minCols: 6, minRows: 2 };
+    return MIN_WIDGET_SIZES[widget.type] || { minCols: 2, minRows: 2 };
+}
 
 /**
  * Resolves the use24h setting for a time widget.
@@ -63,8 +81,8 @@ export function calculateGridDimensions(width, height, gridCols) {
     return { cellSize, cellTotalWidth, cellTotalHeight: cellTotalWidth, gridRows };
 }
 
-/** Corner rounding applied to every widget; not user-configurable. */
-export const DEFAULT_CORNER_RADIUS_PX = 12;
+/** Corner rounding of a card that has none of its own. */
+export const DEFAULT_CORNER_RADIUS_PX = 18;
 
 /** Returns whether a CSS color reads as a dark surface (luminance below 0.5). */
 export function isDarkBackgroundColor(cssColor) {
@@ -84,7 +102,7 @@ export function resolveWidgetOverrides(widgetData, globalSettings) {
     } = globalSettings;
 
     return Object.assign({}, widgetData, {
-        appliedBorderRadius: DEFAULT_CORNER_RADIUS_PX,
+        appliedBorderRadius: widgetData.cardRadius ?? DEFAULT_CORNER_RADIUS_PX,
         globalBackgroundColor: globalBgColor,
         globalForegroundColor: globalFgColor,
         globalFontFamily: globalFontFamily,
@@ -130,7 +148,8 @@ export function readGlobalSettings(settings, interfaceSettings = null) {
     }
 
     const accentOverride = settings.get_string('accent-color-override');
-    const globalAccentColor = accentOverride || resolveSystemAccentColor(interfaceSettings);
+    const wallpaperAccent = settings.get_boolean('wallpaper-colors') ? settings.get_string('wallpaper-accent') : '';
+    const globalAccentColor = wallpaperAccent || accentOverride || resolveSystemAccentColor(interfaceSettings);
 
     return {
         globalBgColor,
@@ -364,20 +383,33 @@ export function saveJsonToFileSync(filePath, data) {
     }
 }
 
-/** Deletes the cache file associated with a widget from storage. */
-export function deleteCacheFile(subFolder, widgetId) {
-    if (!widgetId) return;
-    const safeSubFolder = subFolder || '';
-    const baseDir = getGridgetsDataDir(safeSubFolder);
-    const fileName = safeSubFolder ? `${safeSubFolder}-${widgetId}.json` : `${widgetId}.json`;
-    const filePath = GLib.build_filenamev([baseDir, fileName]);
-    const file = Gio.File.new_for_path(filePath);
-    if (file.query_exists(null)) {
-        file.delete_async(GLib.PRIORITY_DEFAULT, null, (f, res) => {
+/** Folders holding what was typed or ticked in a card, one file per card, named after its id. */
+export const CARD_DATA_FOLDERS = ['notes', 'todos', 'habits', 'countdown', 'clipboard', 'github'];
+
+/**
+ * Deletes the files of cards that are on no layout any more. Deleting a card leaves its
+ * file, so that undo can bring back what was in it; this runs once per login instead.
+ */
+export function purgeOrphanedCardData(settings) {
+    let known;
+    try {
+        const layouts = JSON.parse(settings.get_string('layouts'));
+        known = new Set([...JSON.parse(settings.get_string('widgets')), ...layouts.flatMap(l => l.widgets)].map(w => w.id));
+    } catch (e) {
+        console.error('Gridgets: layout unreadable, leaving card data alone:', e);
+        return;
+    }
+    if (known.size === 0) return;
+    for (const folder of CARD_DATA_FOLDERS) {
+        const dir = Gio.File.new_for_path(GLib.build_filenamev([GLib.get_user_data_dir(), 'gridgets', folder]));
+        dir.enumerate_children_async('standard::name', Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS, GLib.PRIORITY_LOW, null, (_d, res) => {
             try {
-                f.delete_finish(res);
+                for (const info of dir.enumerate_children_finish(res)) {
+                    const id = info.get_name().match(/^[a-z]+-(widget-.+)\.json$/)?.[1];
+                    if (id && !known.has(id)) dir.get_child(info.get_name()).delete_async(GLib.PRIORITY_LOW, null, (f, r) => { try { f.delete_finish(r); } catch { /* already gone */ } });
+                }
             } catch (e) {
-                console.debug('Gridgets: cache file delete failed (non-critical):', e.message);
+                if (!e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.NOT_FOUND)) console.error(`Gridgets: could not tidy ${folder}:`, e);
             }
         });
     }
@@ -405,7 +437,7 @@ export function resolveWidgetBackgroundColor(config) {
 }
 
 export function buildBaseWidgetStyle(config) {
-    const borderRadius = config.appliedBorderRadius || DEFAULT_CORNER_RADIUS_PX;
+    const borderRadius = config.appliedBorderRadius ?? DEFAULT_CORNER_RADIUS_PX;
     return `border-radius: ${borderRadius}px;`;
 }
 
@@ -435,6 +467,7 @@ export function resolveExplicitFontFamily(config) {
 export const SIZE_PRESET_TIERS = ['Small', 'Medium', 'Large'];
 const SIZE_PRESETS = {
     'time': [[4, 3], [5, 4], [6, 5]],
+    'mond': [[12, 4], [16, 5], [22, 7]],
     'worldClock': [[4, 4], [5, 5], [6, 6]],
     'weatherStandard': [[4, 4], [5, 5], [6, 6]],
     'weatherSimple': [[4, 4], [5, 5], [6, 5]],
@@ -457,6 +490,18 @@ const SIZE_PRESETS = {
     'github': [[8, 4], [10, 5], [12, 6]],
     'mood': [[6, 3], [8, 4], [10, 5]],
     'rss-headlines': [[4, 4], [5, 5], [6, 6]],
+    'battery': [[4, 4], [8, 4], [6, 6]],
+    'up-next': [[4, 4], [8, 4], [8, 6]],
+    'lyrics': [[8, 4], [8, 6], [10, 8]],
+    'moon': [[4, 4], [8, 4], [6, 6]],
+    'habits': [[8, 4], [8, 6], [10, 6]],
+    'timer': [[4, 4], [5, 5], [6, 6]],
+    'stopwatch': [[4, 4], [5, 5], [6, 6]],
+    'countdown': [[4, 4], [6, 4], [6, 6]],
+    'controls': [[8, 3], [8, 5], [10, 7]],
+    'storage': [[4, 4], [8, 3], [8, 5]],
+    'rings': [[4, 4], [8, 4], [6, 6]],
+    'today': [[6, 4], [8, 4], [8, 6]],
 };
 
 export const FREE_FLOW_SIZE_TYPES = ['image', 'slideshow'];
@@ -464,7 +509,8 @@ export const FREE_FLOW_SIZE_TYPES = ['image', 'slideshow'];
 function resolveSizePresetTable(widgetData) {
     switch (widgetData.type) {
         case 'time':
-            return (widgetData.layout === 'world') ? SIZE_PRESETS.worldClock : SIZE_PRESETS.time;
+            if (widgetData.layout === 'mond') return SIZE_PRESETS.mond;
+            return (widgetData.layout === 'world' || widgetData.layout === 'analog') ? SIZE_PRESETS.worldClock : SIZE_PRESETS.time;
         case 'weather': {
             const layout = widgetData.layout || 'standard';
             if (layout === 'forecast')
@@ -515,51 +561,6 @@ export const WIDE_MUSIC_LAYOUT_ASPECT_RATIO = 1.5;
 export function isWideMusicLayout(widget) {
     if (widget.isLargeLayout) return true;
     return widget.height > 0 && widget.width / widget.height >= WIDE_MUSIC_LAYOUT_ASPECT_RATIO;
-}
-
-/** Validates and constrains a widget's proposed new position and size during resize operations. */
-export function calculateResizedDimensions(widgetData, newCols, newRows, newGridX, widgets = null, maxCols = COLUMNS_COUNT, maxRows = ROWS_COUNT) {
-    const minLimits = MIN_WIDGET_SIZES[widgetData.type] || { minCols: 2, minRows: 2 };
-    let validX = Math.max(0, Math.min(newGridX, maxCols - minLimits.minCols));
-    let validCols = Math.max(minLimits.minCols, Math.min(newCols, maxCols - validX));
-    let validRows = Math.max(minLimits.minRows, Math.min(newRows, maxRows - widgetData.y));
-
-    if (widgetData.type === 'music' && widgetData.isLargeLayout) {
-        validRows = Math.max(minLimits.minRows, Math.floor(validCols / 2));
-        validCols = validRows * 2;
-        if (validX + validCols > maxCols)
-            validX = maxCols - validCols;
-
-        if (widgetData.y + validRows > maxRows) {
-            validRows = Math.max(1, maxRows - widgetData.y);
-            validCols = validRows * 2;
-        }
-    }
-
-    const otherWidgets = widgets ? widgets.filter(widget => widget.id !== widgetData.id) : [];
-
-    if (otherWidgets.length > 0) {
-
-        // Shrink width first, then height, so resize feedback stays predictable while avoiding overlap.
-        while (validCols > minLimits.minCols && checkOverlap(validX, widgetData.y, validCols, validRows, otherWidgets)) {
-            validCols--;
-        }
-
-        while (validRows > minLimits.minRows && checkOverlap(validX, widgetData.y, validCols, validRows, otherWidgets)) {
-            validRows--;
-        }
-
-        if (checkOverlap(validX, widgetData.y, validCols, validRows, otherWidgets)) {
-            validCols = Math.min(widgetData.width || minLimits.minCols, validCols);
-            validRows = Math.min(widgetData.height || minLimits.minRows, validRows);
-        }
-    }
-
-    return {
-        validCols,
-        validRows,
-        validX,
-    };
 }
 
 export function checkOverlap(x, y, width, height, widgets) {
@@ -624,18 +625,9 @@ export function saveWidgets(settings, widgets) {
     }
 }
 
-/** Generates a unique widget ID by incrementing the highest existing counter for the given prefix. */
-export function nextWidgetId(settings, prefix) {
-    const idStem = `widget-${prefix}-`;
-    let maxCounter = 0;
-    for (const widget of getWidgets(settings)) {
-        if (typeof widget.id !== 'string' || !widget.id.startsWith(idStem))
-            continue;
-        const counter = parseInt(widget.id.slice(idStem.length), 10);
-        if (!isNaN(counter) && counter > maxCounter)
-            maxCounter = counter;
-    }
-    return `${idStem}${maxCounter + 1}`;
+/** Never reused, so a new card can't pick up the saved contents of a deleted one. */
+export function nextWidgetId(_settings, prefix) {
+    return `widget-${prefix}-${Date.now().toString(36)}`;
 }
 
 /** Finds an empty grid spot, assigns position/size, and persists the widget. */

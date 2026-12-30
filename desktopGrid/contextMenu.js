@@ -5,9 +5,13 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import * as BoxPointer from 'resource:///org/gnome/shell/ui/boxpointer.js';
 import { Extension } from 'resource:///org/gnome/shell/extensions/extension.js';
-import { toggleWidgetResizeHandle } from './widgetEditUtils.js';
-import { onWidgetResized, onWidgetDeleted } from './dragDrop.js';
-import { COLUMNS_COUNT, ROWS_COUNT, getWidgets, supportsSizePresets, SIZE_PRESET_TIERS } from '../utils/widgetUtils.js';
+import { addStyleMenu } from './styleMenu.js';
+import { askName } from '../shell/nameDialog.js';
+import { history } from '../utils/history.js';
+import { activeLayoutId, createLayout, getLayouts, switchLayout } from '../utils/layouts.js';
+import { FITS, fitOf } from '../utils/imageFit.js';
+import { TURNS } from '../utils/stacks.js';
+import { supportsSizePresets, SIZE_PRESET_TIERS } from '../utils/widgetUtils.js';
 
 export function createPopupMenuAt(grid, event) {
     if (grid._contextMenuCloseIdleId) {
@@ -82,6 +86,40 @@ export function launchSettingsPanel(panelName = null) {
     }
 }
 
+function addSwitch(menu, grid, label, key) {
+    const item = new PopupMenu.PopupSwitchMenuItem(label, grid.settings.get_boolean(key));
+    item.connect('toggled', (_item, on) => grid.settings.set_boolean(key, on));
+    menu.addMenuItem(item);
+}
+
+/** A submenu of which one row is ticked. */
+function addChoice(menu, label, choices, current, onPick) {
+    const item = new PopupMenu.PopupSubMenuMenuItem(label);
+    for (const [value, name] of choices) {
+        item.menu.addAction(name, () => onPick(value)).setOrnament(value === current ? PopupMenu.Ornament.CHECK : PopupMenu.Ornament.NONE);
+    }
+    menu.addMenuItem(item);
+}
+
+function addHistory(menu) {
+    if (history.canUndo) menu.addAction('Undo', () => history.undo());
+    if (history.canRedo) menu.addAction('Redo', () => history.redo());
+}
+
+function addLayoutsMenu(menu, grid) {
+    const { settings } = grid;
+    const item = new PopupMenu.PopupSubMenuMenuItem('Layouts');
+    const active = activeLayoutId(settings);
+    for (const layout of getLayouts(settings)) {
+        const row = item.menu.addAction(layout.from ? `${layout.name}  ·  from ${layout.from}` : layout.name, () => switchLayout(settings, layout.id));
+        row.setOrnament(layout.id === active ? PopupMenu.Ornament.CHECK : PopupMenu.Ornament.NONE);
+    }
+    if (getLayouts(settings).length > 0) item.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+    item.menu.addAction('New Layout…', () => askName('New Layout', 'Starts with the cards on screen now. What you change next stays in this layout.', name => createLayout(settings, name)));
+    if (getLayouts(settings).length > 0) item.menu.addAction('Edit Names and Times…', () => openPreferences(grid));
+    menu.addMenuItem(item);
+}
+
 export function openWidgetContextMenu(grid, event, node, widgetData) {
     const menu = createPopupMenuAt(grid, event);
 
@@ -93,34 +131,29 @@ export function openWidgetContextMenu(grid, event, node, widgetData) {
             sizeMenu.menu.addMenuItem(item);
         });
         menu.addMenuItem(sizeMenu);
-    } else {
-        const isResizing = !!node.actionOverlay;
-        const resizeItem = new PopupMenu.PopupMenuItem(isResizing ? 'Hide Resize Handle' : 'Resize Widget');
-        resizeItem.connect('activate', () => {
-            const allWidgets = getWidgets(grid.settings);
-            const gridCols = grid.gridCols || COLUMNS_COUNT;
-            const gridRows = grid.gridRows || ROWS_COUNT;
-            toggleWidgetResizeHandle(
-                node,
-                widgetData,
-                grid.cellTotalWidth,
-                grid.cellTotalHeight,
-                grid.extensionPath,
-                (newCols, newRows, newX) => onWidgetResized(grid, widgetData.id, newCols, newRows, newX),
-                allWidgets,
-                gridCols,
-                gridRows
-            );
-        });
-        menu.addMenuItem(resizeItem);
+    }
+
+    if (['image', 'gif', 'slideshow'].includes(widgetData.type)) {
+        addChoice(menu, 'Picture', FITS, fitOf(widgetData), fit => grid.styleCard(widgetData.id, { fit }));
+    }
+    addStyleMenu(menu, grid, widgetData);
+
+    if (widgetData.stack) {
+        menu.addAction('Next Card in Stack', () => grid.turnStack(widgetData.id, 1));
+        addChoice(menu, 'Turn by Itself', TURNS, widgetData.turnEvery ?? 0, seconds => grid.setStackTurn(widgetData.id, seconds));
+        menu.addAction('Take Out of Stack', () => grid.takeOutOfStack(widgetData.id));
     }
 
     const configItem = new PopupMenu.PopupMenuItem('Configure Widget...');
     configItem.connect('activate', () => openPreferences(grid, widgetData.id));
     menu.addMenuItem(configItem);
 
+    addSwitch(menu, grid, 'Lock Layout', 'lock-layout');
+
+    addHistory(menu);
+
     const deleteItem = new PopupMenu.PopupMenuItem('Delete Widget');
-    deleteItem.connect('activate', () => onWidgetDeleted(grid, widgetData.id));
+    deleteItem.connect('activate', () => grid.deleteCard(widgetData.id));
     menu.addMenuItem(deleteItem);
 
     Main.uiGroup.add_child(menu.actor);
@@ -129,6 +162,23 @@ export function openWidgetContextMenu(grid, event, node, widgetData) {
 
 export function openContextMenu(grid, event) {
     const menu = createPopupMenuAt(grid, event);
+
+    const prefsItem = new PopupMenu.PopupMenuItem('Add or Edit Widgets...');
+    prefsItem.connect('activate', () => openPreferences(grid));
+    menu.addMenuItem(prefsItem);
+    addLayoutsMenu(menu, grid);
+    menu.addAction('Tidy Up', () => grid.tidyUp());
+    addHistory(menu);
+
+    menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+
+    addSwitch(menu, grid, 'Lock Layout', 'lock-layout');
+    addSwitch(menu, grid, 'Frosted Glass', 'glass');
+    addSwitch(menu, grid, 'Wallpaper Colors', 'wallpaper-colors');
+    addSwitch(menu, grid, 'Hide Behind Windows', 'hide-with-windows');
+    addSwitch(menu, grid, 'Grid Lines', 'show-grid');
+
+    menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
 
     const bgItem = new PopupMenu.PopupMenuItem('Change Background...');
     bgItem.connect('activate', () => launchSettingsPanel('background'));
@@ -141,19 +191,6 @@ export function openContextMenu(grid, event) {
     const settingsItem = new PopupMenu.PopupMenuItem('GNOME Settings');
     settingsItem.connect('activate', () => launchSettingsPanel());
     menu.addMenuItem(settingsItem);
-
-    menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
-
-    const prefsItem = new PopupMenu.PopupMenuItem('Gridgets Preferences...');
-    prefsItem.connect('activate', () => openPreferences(grid));
-    menu.addMenuItem(prefsItem);
-
-    const toggleLinesItem = new PopupMenu.PopupMenuItem('Toggle Grid Lines');
-    toggleLinesItem.connect('activate', () => {
-        const current = grid.settings.get_boolean('show-grid');
-        grid.settings.set_boolean('show-grid', !current);
-    });
-    menu.addMenuItem(toggleLinesItem);
 
     Main.uiGroup.add_child(menu.actor);
     menu.open(BoxPointer.PopupAnimation.FULL);

@@ -24,13 +24,15 @@ const failedArtworkDownloadAttempts = new Map();
 
 const MUSIC_ART_CACHE_DIR = `${GLib.get_user_cache_dir()}/gridgets/music-art`;
 
-export async function extractDominantColor(filePath) {
-    if (dominantColorCache.has(filePath)) return dominantColorCache.get(filePath);
+/** The image's most common color; with `vivid`, strong colors count for more than large dull areas. */
+export async function extractDominantColor(filePath, vivid = false) {
+    const key = `${vivid}:${filePath}`;
+    if (dominantColorCache.has(key)) return dominantColorCache.get(key);
 
     let color = null;
     try {
         const pixbuf = await loadScaledPixbuf(filePath);
-        color = computeDominantColorFromPixbuf(pixbuf);
+        color = computeDominantColorFromPixbuf(pixbuf, vivid);
     } catch (_error) {
         return null;
     }
@@ -38,7 +40,7 @@ export async function extractDominantColor(filePath) {
         if (dominantColorCache.size >= DOMINANT_COLOR_CACHE_LIMIT) {
             dominantColorCache.delete(dominantColorCache.keys().next().value);
         }
-        dominantColorCache.set(filePath, color);
+        dominantColorCache.set(key, color);
     }
     return color;
 }
@@ -77,7 +79,7 @@ async function loadScaledPixbuf(filePath) {
  * Samples every pixel of a decoded pixbuf, grouping them into fine color buckets,
  * returning the average color of the most populated bucket.
  */
-function computeDominantColorFromPixbuf(pixbuf) {
+function computeDominantColorFromPixbuf(pixbuf, vivid) {
     if (!pixbuf) return null;
 
     const width = pixbuf.get_width();
@@ -114,9 +116,14 @@ function computeDominantColorFromPixbuf(pixbuf) {
         }
     }
 
+    const score = b => {
+        if (!vivid) return b.count;
+        const sums = [b.rSum, b.gSum, b.bSum];
+        return b.count * (0.03 + (Math.max(...sums) - Math.min(...sums)) / b.count / 255);
+    };
     let bestBucket = null;
     for (const bucket of buckets.values()) {
-        if (!bestBucket || bucket.count > bestBucket.count)
+        if (!bestBucket || score(bucket) > score(bestBucket))
             bestBucket = bucket;
     }
 

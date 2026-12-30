@@ -1,7 +1,7 @@
 {
-  "uuid": "gridgets@rebatnaath.github.com",
-  "name": "Gridgets",
-  "description": "GNOME widgets for your desktop.\n* Place clock, weather, notes, music, system monitor, clipboard and image widgets on a desktop grid.\n* Local clipboard history widget.\n* Drag, resize, and customise each widget independently.",
+  "uuid": "frostgrid@adityasah2004.github.io",
+  "name": "Frostgrid",
+  "description": "Frosted glass widgets for your GNOME desktop. A modified version of Gridgets by rebatnaath.\n* Clocks, weather, music, lyrics, notes, tasks, habits, system rings and more on a desktop grid.\n* Stack cards, save layouts, and hold Super+G to peek at them over your windows.",
   "shell-version": [
     "45",
     "46",
@@ -11,5 +11,7 @@
     "50"
   ],
   "settings-schema": "org.gnome.shell.extensions.gridgets",
-  "url": "https://github.com/rebatnaath/gridgets"
+  "url": "https://github.com/Adityasah2004/frostgrid",
+  "version": 1,
+  "version-name": "1.0.0"
 }

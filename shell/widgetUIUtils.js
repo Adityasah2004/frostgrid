@@ -1,27 +1,21 @@
+import Pango from 'gi://Pango';
+import Meta from 'gi://Meta';
 import St from 'gi://St';
 import GLib from 'gi://GLib';
 import Clutter from 'gi://Clutter';
 import GObject from 'gi://GObject';
 import { watchActorLifecycle, isActorDestroyed } from '../utils/actorLifecycle.js';
 
-/** Abbreviated month names shared by calendar and contribution-grid widgets. */
-export const MONTH_NAMES_ABBREVIATED = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 import {
     buildBaseWidgetStyle,
     resolveWidgetBackgroundColor,
     resolveWidgetForegroundColor,
     resolveExplicitFontFamily,
-    parseCssColor,
     CAIRO_OPERATOR_CLEAR,
-    CAIRO_OPERATOR_OVER,
-    CAIRO_LINE_CAP_ROUND
+    CAIRO_OPERATOR_OVER
 } from '../utils/widgetUtils.js';
 
 const CAPTION_PADDING_PIXELS = 12;
-const ARC_MARGIN_PIXELS = 4;
-const MIN_CIRCULAR_ARC_LINE_WIDTH = 4;
-const DEFAULT_LINE_WIDTH_RATIO = 0.1;
-const FULL_CIRCLE_RADIANS = Math.PI * 2;
 const SECONDS_IN_MINUTE = 60;
 const MILLISECONDS_IN_SECOND = 1000;
 const TWELVE_HOUR_FORMAT = '%I';
@@ -128,37 +122,21 @@ export function startPollingTimer(pollFunction, intervalMs, state) {
     });
 }
 
-export function startMinuteAlignedTimer(state, widgetNode, updateCallback) {
-    if (state.timerId) {
-        GLib.Source.remove(state.timerId);
-        state.timerId = null;
-    }
-
-    const now = GLib.DateTime.new_now_local();
-    const remainingMilliseconds = (SECONDS_IN_MINUTE - now.get_seconds()) * MILLISECONDS_IN_SECOND
-        - (now.get_microsecond() / MILLISECONDS_IN_SECOND);
-    const millisecondsUntilNextMinute = Math.max(100, Math.floor(remainingMilliseconds));
-
-    state.timerId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, millisecondsUntilNextMinute, () => {
-        if (isActorDestroyed(widgetNode)) {
-            state.timerId = null;
-            return GLib.SOURCE_REMOVE;
-        }
-
-        updateCallback();
-        state.timerId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, SECONDS_IN_MINUTE, () => {
-            if (isActorDestroyed(widgetNode)) {
-                state.timerId = null;
-                return GLib.SOURCE_REMOVE;
-            }
-            updateCallback();
-            return GLib.SOURCE_CONTINUE;
-        });
-        return GLib.SOURCE_REMOVE;
+/** Calls `fn(width, height)` after an actor got another size, once per frame. */
+export function onResize(node, fn) {
+    const laters = global.compositor.get_laters();
+    let last = `${Math.round(node.width)}x${Math.round(node.height)}`, later = 0;
+    node.connect('notify::size', () => {
+        const now = `${Math.round(node.width)}x${Math.round(node.height)}`;
+        if (now === last) return;
+        last = now;
+        // Not here: this runs inside a layout pass, where new children would be left without a place.
+        if (!later) later = laters.add(Meta.LaterType.BEFORE_REDRAW, () => { later = 0; fn(Math.round(node.width), Math.round(node.height)); return GLib.SOURCE_REMOVE; });
     });
+    node.connect('destroy', () => { if (later) laters.remove(later); later = 0; });
 }
 
-export function createCaptionOverlay(config, caption) {
+export function createCaptionOverlay(config, caption, cardSize) {
     const fontFamily = resolveExplicitFontFamily(config);
     const fontCss = fontFamily ? `font-family: ${fontFamily}; ` : '';
     const textColor = resolveWidgetForegroundColor(config);
@@ -174,50 +152,14 @@ export function createCaptionOverlay(config, caption) {
 
     const titleLabel = new St.Label({
         text: caption,
-        style: `${fontCss}color: ${textColor}; font-weight: 700; font-size: 14px; text-align: center;`,
         x_align: Clutter.ActorAlign.CENTER,
     });
 
+    titleLabel.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+    contentBox.setSize = size => { titleLabel.style = `${fontCss}color: ${textColor}; font-weight: 700; font-size: ${Math.round(Math.max(12, Math.min(26, size * 0.07)))}px; text-shadow: 0 1px 5px rgba(0, 0, 0, 0.75); text-align: center;`; };
+    contentBox.setSize(cardSize);
     contentBox.add_child(titleLabel);
     return contentBox;
-}
-
-export function drawCircularArc(context, width, height, progress, colorHex, lineWidthRatio = DEFAULT_LINE_WIDTH_RATIO, trackColorHex = null) {
-    context.setOperator(CAIRO_OPERATOR_CLEAR);
-    context.paint();
-    context.setOperator(CAIRO_OPERATOR_OVER);
-
-    const centerX = width / 2;
-    const centerY = height / 2;
-    const lineWidth = Math.max(MIN_CIRCULAR_ARC_LINE_WIDTH, Math.min(width, height) * lineWidthRatio);
-    const radius = Math.min(centerX, centerY) - lineWidth - ARC_MARGIN_PIXELS;
-    if (radius <= 0)
-        return;
-
-    // The track derives from the progress color at low alpha, so it stays
-    // visible on both light and dark widget backgrounds.
-    let trackColor = { r: 1, g: 1, b: 1 };
-    if (trackColorHex) {
-        trackColor = parseCssColor(trackColorHex);
-    } else {
-        trackColor = parseCssColor(colorHex) || trackColor;
-    }
-    context.setSourceRGBA(trackColor.r, trackColor.g, trackColor.b, 0.18);
-    context.setLineWidth(lineWidth);
-    context.arc(centerX, centerY, radius, 0, FULL_CIRCLE_RADIANS);
-    context.stroke();
-
-    if (progress > 0) {
-        const { r, g, b } = parseCssColor(colorHex);
-
-        context.setSourceRGBA(r, g, b, 1.0);
-        context.setLineWidth(lineWidth);
-        context.setLineCap(CAIRO_LINE_CAP_ROUND);
-        const startAngle = -Math.PI / 2;
-        const endAngle = startAngle + FULL_CIRCLE_RADIANS * Math.min(Math.max(progress, 0), 1);
-        context.arc(centerX, centerY, radius, startAngle, endAngle);
-        context.stroke();
-    }
 }
 
 const FEEDBACK_HOVER_SCALE = 1.06;
@@ -301,27 +243,3 @@ export function attachButtonFeedback(button) {
     });
 }
 
-export function attachResponsiveScaler(widgetNode, refWidth, refHeight, updateCallback) {
-    const update = () => {
-        const currentWidth = widgetNode.width || refWidth;
-        const currentHeight = widgetNode.height || refHeight;
-        const scale = Math.min(currentWidth / refWidth, currentHeight / refHeight);
-        updateCallback(scale, currentWidth, currentHeight);
-    };
-
-    const widthId = widgetNode.connect('notify::width', update);
-    const heightId = widgetNode.connect('notify::height', update);
-    widgetNode.connect('destroy', () => {
-        widgetNode.disconnect(widthId);
-        widgetNode.disconnect(heightId);
-    });
-
-    GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
-        if (!isActorDestroyed(widgetNode)) {
-            update();
-        }
-        return GLib.SOURCE_REMOVE;
-    });
-
-    return update;
-}

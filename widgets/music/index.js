@@ -11,11 +11,8 @@ import {
     registerMusicWidgetInstance,
     unregisterMusicWidgetInstance,
 } from './playbackState.js';
-import { buildSmallLayout } from './musicSmall.js';
-import { buildLargeLayout } from './musicLarge.js';
+import { buildMusicCard } from './musicCard.js';
 import { isActorDestroyed } from '../../utils/actorLifecycle.js';
-
-const LARGE_LAYOUT_BASE_HEIGHT = 240;
 
 /** Shared D-Bus pollers keyed by player-filter config, so N widgets make 1 poll/s total. */
 const activeMusicPolls = new Map();
@@ -35,7 +32,7 @@ export function clearMusicPolls() {
  * Registers a per-second D-Bus fetch tick for a widget; widgets with identical
  * player filters share one poller. Returns the release function.
  */
-function beginMusicPolling(config, onPollTick) {
+export function beginMusicPolling(config, onPollTick) {
     const pollKey = `${config.ignoreBrowsers !== false}|${(config.playerFilter || '').trim()}`;
     let poll = activeMusicPolls.get(pollKey);
     if (!poll) {
@@ -99,12 +96,7 @@ export function createMusicNode(config, width, height, xPosition, yPosition) {
     const isLargeLayout = height > 0 && width / height >= WIDE_MUSIC_LAYOUT_ASPECT_RATIO;
     config.isLargeLayout = isLargeLayout;
 
-    if (isLargeLayout) {
-        config.layoutScale = height / LARGE_LAYOUT_BASE_HEIGHT;
-        buildLargeLayout(config, state, width);
-    } else {
-        buildSmallLayout(config, state);
-    }
+    buildMusicCard(config, state, width, height, isLargeLayout);
 
     const onMusicData = (data) => {
         if (isActorDestroyed(playerContainer)) return;
@@ -113,8 +105,8 @@ export function createMusicNode(config, width, height, xPosition, yPosition) {
             applyPlayerState(data.properties, state);
         } else {
             if (state.currentPlayer !== null) {
-                resetWidgetState(state);
                 state.currentPlayer = null;
+                resetWidgetState(state);
             }
         }
     };

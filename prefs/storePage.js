@@ -19,6 +19,7 @@ import {
     addCalendarGridWidget,
     addTodoWidget,
     addMoodWidget,
+    addSimpleWidget,
 } from './widgetAdders.js';
 
 import {
@@ -181,13 +182,31 @@ function createCategoryGroup(title, cards) {
 
 export function buildStorePage(window, settings, extensionPath) {
     const page = new Adw.PreferencesPage({
-        title: 'Gridgets Store',
+        title: 'Frostgrid Store',
         icon_name: 'software-update-available-symbolic',
     });
 
     const addWeather = (width, height, layout) => {
         addWeatherWidget(settings, settings.get_string('weather-city'), width, height, layout);
     };
+
+    // ── New cards ────────────────────────────────────────────
+    page.add(createCategoryGroup('New', [
+        createDesktopWidgetCard(extensionPath, STORE_WIDGETS.mondClock, () => addSimpleWidget(settings, 'time', { layout: 'mond', use24h: false })),
+        createDesktopWidgetCard(extensionPath, STORE_WIDGETS.analogClock, () => addSimpleWidget(settings, 'time', { layout: 'analog' })),
+        createDesktopWidgetCard(extensionPath, STORE_WIDGETS.batteryWidget, () => addSimpleWidget(settings, 'battery')),
+        createDesktopWidgetCard(extensionPath, STORE_WIDGETS.upNext, () => addSimpleWidget(settings, 'up-next')),
+        createDesktopWidgetCard(extensionPath, STORE_WIDGETS.lyricsWidget, () => addSimpleWidget(settings, 'lyrics')),
+        createDesktopWidgetCard(extensionPath, STORE_WIDGETS.controlsWidget, () => addSimpleWidget(settings, 'controls')),
+        createDesktopWidgetCard(extensionPath, STORE_WIDGETS.ringsWidget, () => addSimpleWidget(settings, 'rings')),
+        createDesktopWidgetCard(extensionPath, STORE_WIDGETS.storageWidget, () => addSimpleWidget(settings, 'storage')),
+        createDesktopWidgetCard(extensionPath, STORE_WIDGETS.habitsWidget, () => addSimpleWidget(settings, 'habits')),
+        createDesktopWidgetCard(extensionPath, STORE_WIDGETS.timerWidget, () => addSimpleWidget(settings, 'timer')),
+        createDesktopWidgetCard(extensionPath, STORE_WIDGETS.stopwatchWidget, () => addSimpleWidget(settings, 'stopwatch')),
+        createDesktopWidgetCard(extensionPath, STORE_WIDGETS.countdownWidget, () => addSimpleWidget(settings, 'countdown')),
+        createDesktopWidgetCard(extensionPath, STORE_WIDGETS.moonWidget, () => addSimpleWidget(settings, 'moon')),
+        createDesktopWidgetCard(extensionPath, STORE_WIDGETS.todayWidget, () => addSimpleWidget(settings, 'today')),
+    ]));
 
     // ── Weather ──────────────────────────────────────────────
     page.add(createCategoryGroup('Weather', [

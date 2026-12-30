@@ -1,6 +1,104 @@
 import { isWideMusicLayout } from '../utils/widgetUtils.js';
 
 export const STORE_WIDGETS = Object.freeze({
+    analogClock: {
+        title: 'Analog Clock',
+        description: 'A clock face with a sweeping second hand.',
+        gridSize: '4x4',
+        thumbnail: 'cards/analog-clock.png',
+        fallbackIconName: 'preferences-system-time-symbolic',
+    },
+    mondClock: {
+        title: 'Mond',
+        description: 'Weekday, date and time straight on the wallpaper, after the Rainmeter skin.',
+        gridSize: '16x5',
+        thumbnail: 'cards/mond.png',
+        fallbackIconName: 'preferences-system-time-symbolic',
+    },
+    batteryWidget: {
+        title: 'Batteries',
+        description: 'Rings for the laptop, headphones and other Bluetooth devices.',
+        gridSize: '4x4',
+        thumbnail: 'cards/batteries.png',
+        fallbackIconName: 'battery-good-symbolic',
+    },
+    upNext: {
+        title: 'Up Next',
+        description: 'Your next events and Isle reminders, with the time left.',
+        gridSize: '4x4',
+        thumbnail: 'cards/up-next.png',
+        fallbackIconName: 'x-office-calendar-symbolic',
+    },
+    lyricsWidget: {
+        title: 'Lyrics',
+        description: 'Words of the song that is playing, line by line. Looks songs up on lrclib.net.',
+        gridSize: '8x4',
+        thumbnail: 'cards/lyrics.png',
+        fallbackIconName: 'audio-x-generic-symbolic',
+    },
+    controlsWidget: {
+        title: 'Volume & Brightness',
+        description: 'Two big sliders; taller cards add one per app.',
+        gridSize: '8x3',
+        thumbnail: 'cards/controls.png',
+        fallbackIconName: 'audio-volume-high-symbolic',
+    },
+    ringsWidget: {
+        title: 'Activity Rings',
+        description: 'Processor, memory and disk as three rings.',
+        gridSize: '4x4',
+        thumbnail: 'cards/rings.png',
+        fallbackIconName: 'power-profile-performance-symbolic',
+    },
+    storageWidget: {
+        title: 'Storage',
+        description: 'Free space here and on plugged-in drives.',
+        gridSize: '4x4',
+        thumbnail: 'cards/storage.png',
+        fallbackIconName: 'drive-harddisk-symbolic',
+    },
+    habitsWidget: {
+        title: 'Habits',
+        description: 'Tick off each day of the week and keep a streak.',
+        gridSize: '8x4',
+        thumbnail: 'cards/habits.png',
+        fallbackIconName: 'object-select-symbolic',
+    },
+    timerWidget: {
+        title: 'Timer',
+        description: 'Set the minutes and get a notification at the end.',
+        gridSize: '4x4',
+        thumbnail: 'cards/timer.png',
+        fallbackIconName: 'alarm-symbolic',
+    },
+    stopwatchWidget: {
+        title: 'Stopwatch',
+        description: 'Start, pause and reset.',
+        gridSize: '4x4',
+        thumbnail: 'cards/stopwatch.png',
+        fallbackIconName: 'preferences-system-time-symbolic',
+    },
+    countdownWidget: {
+        title: 'Countdown',
+        description: 'Days left until a date you choose.',
+        gridSize: '4x4',
+        thumbnail: 'cards/countdown.png',
+        fallbackIconName: 'x-office-calendar-symbolic',
+    },
+    moonWidget: {
+        title: 'Moon',
+        description: 'Tonight\'s moon and the next full and new ones.',
+        gridSize: '4x4',
+        thumbnail: 'cards/moon.png',
+        fallbackIconName: 'weather-clear-night-symbolic',
+    },
+    todayWidget: {
+        title: 'On This Day',
+        description: 'Events in history, from Wikipedia.',
+        gridSize: '6x4',
+        thumbnail: 'cards/today.png',
+        fallbackIconName: 'accessories-dictionary-symbolic',
+    },
     weatherStandard: {
         title: 'Weather Standard',
         description: 'A clean weather widget with current conditions and temperature.',
@@ -233,6 +331,8 @@ function getStoreWidgetKey(widget) {
         case 'music':
             return getMusicEntryKey(widget);
         case 'time':
+            if (widget.layout === 'mond') return 'mondClock';
+            if (widget.layout === 'analog') return 'analogClock';
             return widget.layout === 'world' ? 'worldClock' : 'timeAndDate';
         case 'slideshow':
             return 'imageSlideshow';
@@ -273,6 +373,30 @@ function getStoreWidgetKey(widget) {
             return 'moodWidget';
         case 'sun-schedule':
             return 'sunScheduleWidget';
+        case 'battery':
+            return 'batteryWidget';
+        case 'up-next':
+            return 'upNext';
+        case 'lyrics':
+            return 'lyricsWidget';
+        case 'controls':
+            return 'controlsWidget';
+        case 'rings':
+            return 'ringsWidget';
+        case 'storage':
+            return 'storageWidget';
+        case 'habits':
+            return 'habitsWidget';
+        case 'timer':
+            return 'timerWidget';
+        case 'stopwatch':
+            return 'stopwatchWidget';
+        case 'countdown':
+            return 'countdownWidget';
+        case 'moon':
+            return 'moonWidget';
+        case 'today':
+            return 'todayWidget';
         default:
             return null;
     }

@@ -1,11 +1,12 @@
 import St from 'gi://St';
-import Cogl from 'gi://Cogl';
 import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
 import GdkPixbuf from 'gi://GdkPixbuf';
 import { buildBaseWidgetStyle } from '../../utils/widgetUtils.js';
-import { WidgetActor, connectTimerCleanup, scheduleDeferredUpdate } from '../../shell/widgetUIUtils.js';
-import { ASPECT_RATIO_TOLERANCE, GIF_FRAME_INTERVAL_MS, applyCornerMask, attachCaptionOverlay, setImageContentBytes } from './mediaCommon.js';
+import { WidgetActor, connectTimerCleanup, onResize, scheduleDeferredUpdate } from '../../shell/widgetUIUtils.js';
+import { GIF_FRAME_INTERVAL_MS, attachCaptionOverlay } from './mediaCommon.js';
+import { createBacking, createPicture, paintPixbuf } from './picture.js';
+import { crop, fitOf, place } from '../../utils/imageFit.js';
 import { isActorDestroyed, watchActorLifecycle } from '../../utils/actorLifecycle.js';
 
 const RESIZE_REPAINT_THROTTLE_MS = 16;
@@ -32,7 +33,10 @@ export function createAnimatedImageNode(widgetData, width, height, xPosition, yP
     };
 
     const applyStaticFallback = () => {
-        widgetNode.style = `background-image: url("file://${widgetData.imagePath}"); background-size: cover; ${baseStyle}`;
+        const still = createPicture(widgetData.imagePath, fitOf(widgetData), borderRadius, widgetNode.width, widgetNode.height);
+        still.set_size(widgetNode.width, widgetNode.height);
+        widgetNode.insert_child_at_index(still, 0);
+        onResize(widgetNode, (w, h) => still.set_size(w, h));
     };
 
     const startAnimation = (animation) => {
@@ -47,67 +51,23 @@ export function createAnimatedImageNode(widgetData, width, height, xPosition, yP
         // keep frames below it so the caption is never covered.
         widgetNode.insert_child_at_index(imageActor, 0);
 
+        const fit = fitOf(widgetData);
+        let backing = null, backedFor = '';
         const updateImage = (pixbuf) => {
             if (isActorDestroyed(widgetNode) || !pixbuf) return;
-            let renderPixbuf = pixbuf;
-            const containerWidth = widgetNode.width;
-            const containerHeight = widgetNode.height;
-
-            if (containerWidth > 0 && containerHeight > 0) {
-                const imageWidth = pixbuf.get_width();
-                const imageHeight = pixbuf.get_height();
-                const imageAspect = imageWidth / imageHeight;
-                const containerAspect = containerWidth / containerHeight;
-
-                if (Math.abs(imageAspect - containerAspect) > ASPECT_RATIO_TOLERANCE) {
-                    let cropWidth, cropHeight, cropX, cropY;
-                    if (imageAspect > containerAspect) {
-                        cropHeight = imageHeight;
-                        cropWidth = Math.floor(cropHeight * containerAspect);
-                        cropX = Math.floor((imageWidth - cropWidth) / 2);
-                        cropY = 0;
-                    } else {
-                        cropWidth = imageWidth;
-                        cropHeight = Math.floor(cropWidth / containerAspect);
-                        cropX = 0;
-                        cropY = Math.floor((imageHeight - cropHeight) / 2);
-                    }
-
-                    if (cropWidth > 0 && cropHeight > 0 && cropX >= 0 && cropY >= 0) {
-                        renderPixbuf = pixbuf.new_subpixbuf(cropX, cropY, cropWidth, cropHeight);
-                    }
-                }
-
-                imageActor.set_size(containerWidth, containerHeight);
-                imageActor.set_position(0, 0);
+            const [w, h] = [Math.round(widgetNode.width), Math.round(widgetNode.height)];
+            if (w <= 0 || h <= 0) return;
+            const at = place(fit, pixbuf.get_width() / pixbuf.get_height(), w, h);
+            // Its first frame stays behind a moving picture; blurring each one would cost too much.
+            if (backedFor !== (at.backed ? `${w}x${h}` : '')) {
+                backedFor = at.backed ? `${w}x${h}` : '';
+                backing?.destroy();
+                backing = at.backed ? createBacking(pixbuf, w, h, borderRadius) : null;
+                if (backing) widgetNode.insert_child_at_index(backing, 0);
             }
-
-            if (!renderPixbuf.get_has_alpha()) {
-                renderPixbuf = renderPixbuf.add_alpha(false, 0, 0, 0);
-            }
-
-            const format = Cogl.PixelFormat.RGBA_8888;
-            const pixels = renderPixbuf.get_pixels();
-
-            let textureRadius = 0;
-            if (containerWidth > 0) {
-                const scaleX = renderPixbuf.get_width() / containerWidth;
-                textureRadius = Math.max(0, Math.round(borderRadius * scaleX));
-            }
-
-            if (textureRadius > 0) {
-                applyCornerMask(pixels, renderPixbuf.get_width(), renderPixbuf.get_height(), textureRadius, renderPixbuf.get_rowstride());
-            }
-
-            const frameImage = new St.ImageContent({
-                preferred_width: renderPixbuf.get_width(),
-                preferred_height: renderPixbuf.get_height(),
-            });
-            const bytes = pixels instanceof GLib.Bytes ? pixels : new GLib.Bytes(pixels);
-
-            setImageContentBytes(frameImage, bytes, format, renderPixbuf.get_width(), renderPixbuf.get_height(), renderPixbuf.get_rowstride());
-
-            imageActor.set_content(frameImage);
+            const part = crop(at.cut, pixbuf.get_width(), pixbuf.get_height(), w, h);
+            imageActor.set({ x: at.x, y: at.y, width: at.width, height: at.height });
+            paintPixbuf(imageActor, pixbuf.new_subpixbuf(part.x, part.y, part.width, part.height), at.width, at.backed ? Math.max(4, borderRadius - Math.min(at.x, at.y)) : borderRadius);
         };
 
         updateImage(iter.get_pixbuf());

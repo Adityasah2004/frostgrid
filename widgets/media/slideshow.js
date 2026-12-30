@@ -5,6 +5,8 @@ import { createAnimatedImageNode } from './gif.js';
 import { listImagesInFolder, attachCaptionOverlay } from './mediaCommon.js';
 import { resolveWidgetBackgroundColor, resolveWidgetForegroundColor, resolveExplicitFontFamily, buildBaseWidgetStyle } from '../../utils/widgetUtils.js';
 import { WidgetActor, connectTimerCleanup } from '../../shell/widgetUIUtils.js';
+import { fitOf } from '../../utils/imageFit.js';
+import { createPicture } from './picture.js';
 import { isActorDestroyed, watchActorLifecycle } from '../../utils/actorLifecycle.js';
 
 const DEFAULT_SLIDE_INTERVAL_SECONDS = 10;
@@ -12,33 +14,11 @@ const MILLISECONDS_PER_SECOND = 1000;
 const CROSSFADE_DURATION_MS = 800;
 const CLUTTER_OPACITY_OPAQUE = 255;
 const CLUTTER_OPACITY_TRANSPARENT = 0;
-function createImageLayer(imagePath, borderRadius, width, height, animateGif) {
-    if (imagePath.toLowerCase().endsWith('.gif')) {
-        const gifWidget = createAnimatedImageNode({
-            imagePath: imagePath,
-            appliedBorderRadius: borderRadius
-        }, width, height, 0, 0, animateGif);
-
-        gifWidget.x_expand = true;
-        gifWidget.y_expand = true;
-        gifWidget.x_align = Clutter.ActorAlign.FILL;
-        gifWidget.y_align = Clutter.ActorAlign.FILL;
-        gifWidget.opacity = CLUTTER_OPACITY_OPAQUE;
-        return gifWidget;
-    }
-
-    return new St.Widget({
-        style: `
-            background-image: url("file://${imagePath}");
-            background-size: cover;
-            border-radius: ${borderRadius}px;
-        `,
-        x_expand: true,
-        y_expand: true,
-        x_align: Clutter.ActorAlign.FILL,
-        y_align: Clutter.ActorAlign.FILL,
-        opacity: CLUTTER_OPACITY_OPAQUE,
-    });
+function createImageLayer(imagePath, fit, borderRadius, width, height, animateGif) {
+    if (!imagePath.toLowerCase().endsWith('.gif')) return createPicture(imagePath, fit, borderRadius, width, height);
+    const gif = createAnimatedImageNode({ imagePath, fit, appliedBorderRadius: borderRadius }, width, height, 0, 0, animateGif);
+    gif.set({ reactive: false, x_expand: true, y_expand: true, x_align: Clutter.ActorAlign.FILL, y_align: Clutter.ActorAlign.FILL });
+    return gif;
 }
 
 export function createSlideshowNode(widgetData, width, height, xPosition, yPosition) {
@@ -46,10 +26,11 @@ export function createSlideshowNode(widgetData, width, height, xPosition, yPosit
     const borderRadius = widgetData.appliedBorderRadius || 0;
     const slideInterval = (widgetData.intervalSeconds || DEFAULT_SLIDE_INTERVAL_SECONDS) * MILLISECONDS_PER_SECOND;
     const folderPath = widgetData.slideshowFolder || '';
-    const backgroundColor = resolveWidgetBackgroundColor(widgetData);
+    const fit = fitOf(widgetData);
 
     const container = new WidgetActor({
-        style: `background-color: ${backgroundColor}; ${baseStyle}`,
+        // Fit leaves the wallpaper around the picture.
+        style: `background-color: ${fit === 'fit' ? 'transparent' : resolveWidgetBackgroundColor(widgetData)}; ${baseStyle}`,
         x: xPosition,
         y: yPosition,
         width: width,
@@ -98,7 +79,7 @@ export function createSlideshowNode(widgetData, width, height, xPosition, yPosit
         const shouldAnimateGif = widgetData.animateGif !== undefined ? widgetData.animateGif : (widgetData.globalAnimateGif !== false);
 
         let currentIndex = 0;
-        let currentLayer = watchActorLifecycle(createImageLayer(images[0], borderRadius, width, height, shouldAnimateGif));
+        let currentLayer = watchActorLifecycle(createImageLayer(images[0], fit, borderRadius, container.width, container.height, shouldAnimateGif));
         imageContainer.add_child(currentLayer);
 
         const advanceSlide = () => {
@@ -107,7 +88,7 @@ export function createSlideshowNode(widgetData, width, height, xPosition, yPosit
             currentIndex = (currentIndex + 1) % images.length;
             const nextImage = images[currentIndex];
 
-            const incomingLayer = watchActorLifecycle(createImageLayer(nextImage, borderRadius, width, height, shouldAnimateGif));
+            const incomingLayer = watchActorLifecycle(createImageLayer(nextImage, fit, borderRadius, container.width, container.height, shouldAnimateGif));
             incomingLayer.set_opacity(CLUTTER_OPACITY_TRANSPARENT);
             imageContainer.add_child(incomingLayer);
 

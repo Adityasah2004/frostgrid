@@ -1,4 +1,5 @@
 import Gtk from 'gi://Gtk';
+import { FITS, fitOf } from '../utils/imageFit.js';
 import Gdk from 'gi://Gdk';
 import Pango from 'gi://Pango';
 import { isWideMusicLayout, DEFAULT_FONT_FAMILY, DEFAULT_BG_COLOR, DEFAULT_FG_COLOR } from '../utils/widgetUtils.js';
@@ -313,9 +314,9 @@ export function buildMusicSettings(grid, rowIdx, widget, saveHandlers) {
     });
 
     if (isWideMusicLayout(widget)) {
-        const coverBgLabel = new Gtk.Label({ label: 'Dominant Cover Background:', xalign: 0, hexpand: true });
+        const coverBgLabel = new Gtk.Label({ label: 'Color Card From Album Art:', xalign: 0, hexpand: true });
         const coverBgSwitch = new Gtk.Switch({ valign: Gtk.Align.CENTER, halign: Gtk.Align.END });
-        coverBgSwitch.set_active(widget.coverBackground === true);
+        coverBgSwitch.set_active(widget.coverBackground !== false);
         grid.attach(coverBgLabel, 0, rowIdx, 1, 1);
         grid.attach(coverBgSwitch, 1, rowIdx, 1, 1);
         rowIdx++;
@@ -377,6 +378,16 @@ export function buildAppLauncherSettings(grid, rowIdx, widget, saveHandlers) {
     return rowIdx;
 }
 
+function buildFitRow(grid, rowIdx, widget, saveHandlers) {
+    const picker = Gtk.DropDown.new_from_strings(FITS.map(([, name]) => name));
+    picker.set_halign(Gtk.Align.END);
+    picker.set_selected(FITS.findIndex(([id]) => id === fitOf(widget)));
+    grid.attach(new Gtk.Label({ label: 'Picture Fit:', xalign: 0, hexpand: true }), 0, rowIdx, 1, 1);
+    grid.attach(picker, 1, rowIdx, 1, 1);
+    saveHandlers.push(target => { target.fit = FITS[picker.get_selected()][0]; });
+    return rowIdx + 1;
+}
+
 export function buildSlideshowSettings(grid, rowIdx, widget, settings, saveHandlers) {
     const intervalLabel = new Gtk.Label({ label: 'Change Interval (Seconds):', xalign: 0, hexpand: true });
     const intervalSpin = Gtk.SpinButton.new_with_range(MIN_SLIDESHOW_INTERVAL_SEC, MAX_SLIDESHOW_INTERVAL_SEC, STEP_SLIDESHOW_INTERVAL_SEC);
@@ -388,6 +399,7 @@ export function buildSlideshowSettings(grid, rowIdx, widget, settings, saveHandl
     grid.attach(intervalSpin, 1, rowIdx, 1, 1);
     rowIdx++;
 
+    rowIdx = buildFitRow(grid, rowIdx, widget, saveHandlers);
     const captionControls = buildCaptionControls(grid, rowIdx, widget, settings, 'My Slideshow');
     rowIdx = captionControls.rowIdx;
     const { captionEntry, showCaptionSwitch, fgColorBtn } = captionControls;
@@ -410,6 +422,7 @@ export function buildGifSettings(grid, rowIdx, widget, saveHandlers) {
     grid.attach(animateLabel, 0, rowIdx, 1, 1);
     grid.attach(animateSwitch, 1, rowIdx, 1, 1);
     rowIdx++;
+    rowIdx = buildFitRow(grid, rowIdx, widget, saveHandlers);
 
     saveHandlers.push((target) => {
         target.animateGif = animateSwitch.get_active();
@@ -438,6 +451,7 @@ export function buildImageSettings(grid, rowIdx, widget, settings, saveHandlers,
     grid.attach(imagePathBox, 1, rowIdx, 1, 1);
     rowIdx++;
 
+    rowIdx = buildFitRow(grid, rowIdx, widget, saveHandlers);
     const captionControls = buildCaptionControls(grid, rowIdx, widget, settings, 'My Image');
     rowIdx = captionControls.rowIdx;
     const { captionEntry, showCaptionSwitch, fgColorBtn } = captionControls;
