@@ -4,23 +4,51 @@ Frosted glass widgets for the GNOME desktop: clocks, weather, music, lyrics, tas
 
 > **Frostgrid is a modified version of [Gridgets](https://github.com/rebatnaath/gridgets) by rebatnaath**, based on v0.9.5-beta and changed in December 2026. It is a separate project: please report problems with it here, not to the Gridgets author.
 
+![Frostgrid on a GNOME desktop](github/preview.png)
+
+| GitHub activity, tasks and moon | Batteries and screen time | System, storage, countdown, clock and notes |
+|---|---|---|
+| ![GitHub activity, tasks and moon cards](github/cards-activity.png) | ![Batteries and screen time cards](github/cards-devices.png) | ![System, storage, countdown, clock and notes cards](github/cards-system.png) |
+
+## What's new compared with Gridgets
+
+### Look
+
+- **Frosted glass.** Each card shows a blurred piece of the wallpaper behind it. The blur is made once per wallpaper, not on every frame. You can switch it off.
+- **Style per card.** Right-click a card to set its colours, transparency and corner radius.
+- **Wallpaper colours.** Optionally take the accent colour from your wallpaper.
+- **Content that fits.** Cards lay themselves out again for their width and height, whether small, wide, tall or large.
+- **Picture fit.** Auto, Fill, Fill and Keep Top, Fit or Stretch for image cards.
+
+### Arranging
+
+- **Corner resize.** Drag the corner of any card. Cards in the way move aside.
+- **Guides.** Lines appear when a card lines up with its neighbours.
+- **Tidy Up.** Closes the gaps between cards without rearranging them.
+- **Stacks.** Hold one card over another to stack them, then scroll to flip through. A stack can also turn by itself, from every 10 seconds to every hour.
+- **Lock Layout.** Stops cards from being moved or resized by accident.
+- **Undo and redo.** In the right-click menu, for the last 40 changes.
+
+### Everyday use
+
+- **Layouts.** Save different sets of cards and switch between them by hand, or have one start at a set time each day.
+- **Peek.** Hold `Super`+`G` to see the cards over your open windows, or tap it to keep them up until `Esc` or a click. You can change the shortcut.
+- **Hide Behind Windows.** Cards fade out while a window is open on that screen.
+- **Backup and restore.** One file holds your cards, layouts, colours, and what you wrote in notes, habits and countdowns.
+
+### New cards
+
 | | | |
 |---|---|---|
-| ![Analog clock](assets/thumbnails/cards/analog-clock.png) | ![Activity rings](assets/thumbnails/cards/rings.png) | ![Moon](assets/thumbnails/cards/moon.png) |
-| ![Batteries](assets/thumbnails/cards/batteries.png) | ![Up next](assets/thumbnails/cards/up-next.png) | ![Timer](assets/thumbnails/cards/timer.png) |
+| ![Analog clock](assets/thumbnails/cards/analog-clock.png)<br>**Analog Clock**: a face with a sweeping second hand | ![Mond clock](assets/thumbnails/cards/mond.png)<br>**Mond**: weekday, date and time straight on the wallpaper | ![Up next](assets/thumbnails/cards/up-next.png)<br>**Up Next**: your next events and the time left |
+| ![Batteries](assets/thumbnails/cards/batteries.png)<br>**Batteries**: laptop, headphones and other Bluetooth devices | ![Activity rings](assets/thumbnails/cards/rings.png)<br>**Activity Rings**: processor, memory and disk | ![Storage](assets/thumbnails/cards/storage.png)<br>**Storage**: free space here and on plugged-in drives |
+| ![Lyrics](assets/thumbnails/cards/lyrics.png)<br>**Lyrics**: the playing song, line by line | ![Volume and brightness](assets/thumbnails/cards/controls.png)<br>**Volume & Brightness**: two big sliders, plus one per app on taller cards | ![Habits](assets/thumbnails/cards/habits.png)<br>**Habits**: tick off each day and keep a streak |
+| ![Timer](assets/thumbnails/cards/timer.png)<br>**Timer**: get a notification at the end | ![Stopwatch](assets/thumbnails/cards/stopwatch.png)<br>**Stopwatch**: start, pause and reset | ![Countdown](assets/thumbnails/cards/countdown.png)<br>**Countdown**: days left until a date |
+| ![Moon](assets/thumbnails/cards/moon.png)<br>**Moon**: tonight's moon, next full and new | ![On this day](assets/thumbnails/cards/today.png)<br>**On This Day**: events in history from Wikipedia | |
 
-## What it adds to Gridgets
+### Carried over from Gridgets
 
-- **Frosted glass** cards, which you can turn off.
-- **New cards:** analog clock, Mond-style clock, batteries, up next, lyrics, volume and brightness, activity rings, storage, habits, timer, stopwatch, countdown, moon and on this day.
-- **Any shape:** drag a corner and the content refits to the card's width and height.
-- **Stacks:** put several cards in one spot and flip through them, by hand or on a timer.
-- **Layouts:** save arrangements and switch between them.
-- **Peek:** hold `Super`+`G` to bring the cards up over your windows, or tap it to keep them there.
-- **Style:** per-card styling and an accent colour taken from your wallpaper.
-- **Undo and backup** for your setup, plus guides and tidy-up for lining cards up.
-
-The original Gridgets widgets are still here, some of them redesigned.
+Weather, music, world clock, calendars, notes, tasks, clipboard history, Pomodoro, system monitor, network speed, screen time, app launcher, GitHub activity, RSS, quotes, mood, sunrise and sunset, images and slideshows. Many of these were reworked to match the new look.
 
 ## Install
 
