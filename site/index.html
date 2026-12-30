@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Frostgrid: frosted glass widgets for GNOME</title>
+<meta name="description" content="Try Frostgrid in your browser. Add cards to a desktop, drag, resize, stack and restyle them, then install the GNOME extension.">
+<link rel="canonical" href="https://adityasah2004.github.io/frostgrid/">
+<meta property="og:title" content="Frostgrid: frosted glass widgets for GNOME">
+<meta property="og:description" content="Try the widgets on a desktop in your browser, then install the GNOME extension.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://adityasah2004.github.io/frostgrid/">
+<meta property="og:image" content="https://adityasah2004.github.io/frostgrid/img/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#0b6078">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b6078'/%3E%3Cpath d='M7 7h8v11H7zM17 7h8v6h-8zM17 15h8v10h-8zM7 20h8v5H7z' fill='%23fff' fill-opacity='.85'/%3E%3C/svg%3E">
+<link rel="preload" href="fonts/adwaita-sans.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/FrostgridDisplay.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="preload" href="img/wall/glacier.webp" as="image">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<a class="skip" href="#features">Skip the demo desktop</a>
+<header id="nav">
+  <nav aria-label="Page">
+    <a class="name" href="#top">Frostgrid</a>
+    <span><a href="#features">Features</a><a href="https://github.com/Adityasah2004/frostgrid">GitHub</a><a class="button" href="#install">Install</a></span>
+  </nav>
+</header>
+
+<main id="top">
+<section id="hero">
+  <h1>Frosted glass widgets for GNOME</h1>
+  <p>This desktop works. Throw a card, pull its corner, or hold it over another to stack them.</p>
+</section>
+
+<section id="desktop" aria-label="Demo desktop">
+  <div id="wallpaper" class="paper"></div>
+  <div id="old-paper" class="paper" aria-hidden="true"></div>
+  <div id="cards"><div id="guides" aria-hidden="true"></div><div id="ghost" hidden></div></div>
+  <div id="dim" aria-hidden="true"></div>
+  <div id="dock" role="group" aria-label="Desktop controls">
+    <button type="button" class="wide" id="add" data-store aria-expanded="false" data-icon="plus">Add a card</button>
+    <button type="button" class="wide" id="layouts" aria-haspopup="menu" aria-label="Layouts" data-icon="layouts"><span id="layout-name">Everyday</span></button>
+    <button type="button" id="wallpapers" aria-label="Wallpaper" data-tip="Wallpaper" data-icon="picture"></button>
+    <button type="button" id="tidy" aria-label="Tidy up" data-tip="Tidy up" data-icon="tidy"></button>
+    <button type="button" id="undo" aria-label="Undo" data-tip="Undo" data-icon="undo" disabled></button>
+    <button type="button" id="full" aria-label="Full screen" aria-pressed="false" data-tip="Full screen" data-icon="full"></button>
+  </div>
+  <div id="toast" role="status"></div>
+  <div id="sheet" role="region" aria-label="Add a card" inert>
+    <header><div><h2>Add a card</h2><p>Drag one onto the desktop, or click it.</p></div><button type="button" class="round" id="close-sheet" aria-label="Close" data-icon="close"></button></header>
+    <div id="shelf"></div>
+  </div>
+</section>
+
+<section id="features">
+  <h2>Resize, stack and restyle every card</h2>
+  <p class="lead">These four tiles work too.</p>
+  <div class="tiles">
+    <article class="tile seven">
+      <header><h3>Any shape</h3><p>Pull a corner and the card lays itself out again for its new width and height.</p></header>
+      <div class="stage" id="shape-stage"></div>
+      <div class="segments" id="shape" role="group" aria-label="Card shape"><button type="button" data-value="small" aria-pressed="false">Small</button><button type="button" data-value="wide" aria-pressed="true">Wide</button><button type="button" data-value="tall" aria-pressed="false">Tall</button><button type="button" data-value="large" aria-pressed="false">Large</button></div>
+    </article>
+    <article class="tile five">
+      <header><h3>Stacks</h3><p>Several cards share one spot. Swipe or scroll to turn them.</p></header>
+      <div class="stage"><div id="deck" tabindex="0" role="slider" aria-orientation="vertical" aria-label="Card stack" aria-valuemin="1" aria-valuemax="4" aria-valuenow="1"></div><div id="deck-dots" class="dots" aria-hidden="true"></div></div>
+    </article>
+    <article class="tile five">
+      <header><h3>A style for each card</h3><p>Set the colour, accent, transparency and corners. The rest of the desktop keeps the wallpaper's accent.</p></header>
+      <div class="stage" id="style-stage"></div>
+      <div class="swatches" id="style-picks" role="group" aria-label="Card colour"></div>
+    </article>
+    <article class="tile seven">
+      <header><h3>Peek</h3><p>Cards hide while a window is open. Hold <kbd>Super</kbd> <kbd>G</kbd> to bring them back over it.</p></header>
+      <div class="stage" id="peek-stage">
+        <div id="sample-window" aria-hidden="true"><b>Trip plan.txt</b><p>Friday: night train, two bunks.</p><p>Saturday: lake walk, then soup at the hut.</p><p>Sunday: slow breakfast. Train back at 15:40.</p></div>
+        <div id="peek-shade"></div>
+        <div id="peek-cards"></div>
+      </div>
+      <button type="button" class="hold" id="peek" aria-pressed="false">Hold to peek</button>
+    </article>
+  </div>
+  <h3 class="also">Also in the extension</h3>
+  <ul class="more">
+    <li><b>Layouts on a schedule.</b> A set of cards can start at the same time each day.</li>
+    <li><b>Stacks that turn themselves.</b> Every 10 seconds, every hour, or a step between.</li>
+    <li><b>Undo.</b> The last 40 changes, in the right-click menu.</li>
+    <li><b>Backup.</b> One file with your cards, layouts, colours, notes, habits and countdowns.</li>
+    <li><b>Picture fit.</b> Fill, fit, stretch or keep the top of a photo.</li>
+    <li><b>Lock.</b> Cards stay put until you unlock them.</li>
+  </ul>
+</section>
+
+<figure id="real"><img src="img/desktop.jpg" width="1600" height="900" loading="lazy" alt="Frostgrid on a real GNOME desktop, with cards down both sides and a large weekday clock in the middle"><figcaption>Frostgrid on a real GNOME desktop.</figcaption></figure>
+
+<section id="install">
+  <h2>Install Frostgrid</h2>
+  <p class="lead">It lists support for GNOME Shell 45 to 50. You need git.</p>
+  <ol>
+    <li><p>Download it into your extensions folder.</p>
+      <div class="code"><pre tabindex="0" id="get">git clone --depth 1 https://github.com/Adityasah2004/frostgrid.git \
+  ~/.local/share/gnome-shell/extensions/frostgrid@adityasah2004.github.io</pre><button type="button" data-copy="get" aria-label="Copy the download command">Copy</button></div></li>
+    <li><p>Log out and log back in.</p></li>
+    <li><p>Turn it on.</p>
+      <div class="code"><pre tabindex="0" id="enable">gnome-extensions enable frostgrid@adityasah2004.github.io</pre><button type="button" data-copy="enable" aria-label="Copy the enable command">Copy</button></div></li>
+  </ol>
+  <p>If you use Gridgets, disable it first. Frostgrid reads the same settings, so your cards carry over.</p>
+</section>
+</main>
+
+<footer>
+  <p>Frostgrid is a modified version of <a href="https://github.com/rebatnaath/gridgets">Gridgets</a> by rebatnaath. The moon picture and lyrics lookup come from <a href="https://github.com/pelach/grid-desktop">Grid Desktop</a> by pelach. The weather icons are <a href="https://github.com/basmilius/meteocons">Meteocons</a> by basmilius. The Mond clock follows the look of the Mond skin for Rainmeter. The typeface is Adwaita Sans.</p>
+  <p>Free software under the <a href="https://github.com/Adityasah2004/frostgrid/blob/main/LICENSE">GNU GPL 3.0</a>. Weather, battery, disk and GitHub figures in the demo are samples. Your changes stay in this browser.</p>
+</footer>
+
+<div id="menu" class="panel" role="menu" hidden></div>
+<div id="style" class="panel" role="dialog" aria-label="Card style" hidden></div>
+<div id="pick" class="panel" role="group" aria-label="Wallpapers" hidden></div>
+<div id="said" class="unseen" aria-live="polite"></div>
+</body>
+</html>

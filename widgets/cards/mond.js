@@ -4,10 +4,13 @@ import Pango from 'gi://Pango';
 import { createCard, everyMinute } from './kit.js';
 import { resolveUse24h } from '../../utils/widgetUtils.js';
 import { formatTimeParts } from '../../shell/widgetUIUtils.js';
+import { loadFonts } from '../../utils/fonts.js';
 
 // After the Mond skin for Rainmeter: weekday, date and time straight on the wallpaper.
-const DAY_FONT = 'Anurati, Montserrat';
-const TEXT_FONT = 'Quicksand, Montserrat';
+// The skin's own font, Anurati, is used if it is installed. Frostgrid Display and Quicksand come with the extension.
+const DAY_FONT = 'Anurati, Frostgrid Display, Quicksand';
+const PLAIN_FONT = 'Quicksand';
+const TEXT_FONT = 'Quicksand';
 const PROBE = 100;
 // All in heights of a weekday capital, as in the skin.
 const DAY_SPACING = 0.5;
@@ -18,18 +21,19 @@ const LINES = 3.05;
 
 /** Height of a capital and width of the longest weekday, so the size stays put all week. */
 function measureDays(node) {
+    loadFonts(node);
+    const monday = GLib.DateTime.new_local(2024, 1, 1, 12, 0, 0);
+    const names = Array.from({ length: 7 }, (_, i) => weekday(monday.add_days(i)));
+    // Both display fonts only have the letters A to Z.
+    const family = names.every(name => /^[A-Z ]+$/.test(name)) ? DAY_FONT : PLAIN_FONT;
     const layout = Pango.Layout.new(node.get_pango_context());
-    const font = Pango.FontDescription.from_string(DAY_FONT);
+    const font = Pango.FontDescription.from_string(family);
     font.set_absolute_size(PROBE * Pango.SCALE);
     layout.set_font_description(font);
     const ink = text => { layout.set_text(text, -1); return layout.get_pixel_extents()[0]; };
     const cap = ink('S').height;
-    const monday = GLib.DateTime.new_local(2024, 1, 1, 12, 0, 0);
-    const widths = Array.from({ length: 7 }, (_, i) => {
-        const day = weekday(monday.add_days(i));
-        return ink(day).width + (Array.from(day).length - 1) * cap * DAY_SPACING;
-    });
-    return { cap, width: Math.max(...widths) };
+    const widths = names.map(day => ink(day).width + (Array.from(day).length - 1) * cap * DAY_SPACING);
+    return { family, cap, width: Math.max(...widths) };
 }
 
 const weekday = now => now.format('%A').toUpperCase();
@@ -50,7 +54,7 @@ export function createMondNode(config, w, h, x, y) {
             return label;
         };
         labels = [
-            line(DAY_FONT, PROBE * cap / days.cap, cap * DAY_SPACING, 400),
+            line(days.family, PROBE * cap / days.cap, cap * DAY_SPACING, 400),
             line(TEXT_FONT, cap * TEXT_SIZE, cap * TEXT_SPACING, 700),
             line(TEXT_FONT, cap * TEXT_SIZE * 0.94, cap * TEXT_SPACING, 700),
         ];

@@ -1,5 +1,7 @@
 # Frostgrid
 
+**[Try it in your browser](https://adityasah2004.github.io/frostgrid/)**
+
 Frosted glass widgets for the GNOME desktop: clocks, weather, music, lyrics, tasks, habits and more on a grid you arrange yourself.
 
 > **Frostgrid is a modified version of [Gridgets](https://github.com/rebatnaath/gridgets) by rebatnaath**, based on v0.9.5-beta and changed in December 2026. It is a separate project: please report problems with it here, not to the Gridgets author.
@@ -70,7 +72,7 @@ gnome-extensions enable frostgrid@adityasah2004.github.io
 ## Good to know
 
 - **Weather** starts on London. Set your own city in the extension's settings.
-- **The Mond clock** looks best with the Anurati and Quicksand fonts. They are not included, so install them yourself; without them it falls back to another font.
+- **The Mond clock** brings its own fonts, Frostgrid Display and Quicksand, so there is nothing to install. If you have Anurati, it uses that for the weekday.
 - **Isle:** the Tasks and Up Next cards can read from the Isle desktop app. That link was written against a customised copy of Isle and may not work with the standard one.
 - **Online services:** some cards fetch data from the internet, including Open-Meteo (weather), LRCLIB (lyrics), Wikipedia (on this day) and GitHub (activity, quotes).
 
@@ -84,4 +86,6 @@ gnome-extensions enable frostgrid@adityasah2004.github.io
 - [Grid Desktop](https://github.com/pelach/grid-desktop) by pelach (GPL-3.0): the moon picture and the lyrics lookup.
 - [Meteocons](https://github.com/basmilius/meteocons) by basmilius (MIT): weather icons.
 - [SVG Repo](https://www.svgrepo.com/): vector icons.
+- [Quicksand](https://github.com/andrew-paglinawan/QuicksandFamily) (OFL): the Mond clock's date and time.
+- [Adwaita Sans](https://gitlab.gnome.org/GNOME/adwaita-fonts) (OFL): the website's typeface.
 - The Mond skin for Rainmeter: inspiration for the Mond clock. No files from it are included.
